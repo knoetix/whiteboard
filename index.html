@@ -358,7 +358,7 @@ plugins: []
                     #paint .pal{width:15px;height:15px;border:1px solid;border-color:#808080 #dfdfdf #dfdfdf #808080;cursor:pointer;padding:0;display:block;}
                     #paint #canvas-container{cursor:crosshair;}
                 </style>
-                <div class="mx-auto w-full" style="max-width:1040px;font-family:Tahoma,'MS Sans Serif',Geneva,sans-serif;">
+                <div class="mx-auto w-full" style="max-width:1240px;font-family:Tahoma,'MS Sans Serif',Geneva,sans-serif;">
                     <div class="pwin flex flex-col">
                         <!-- Title bar -->
                         <div class="tbar">
@@ -391,8 +391,8 @@ plugins: []
                                 <div class="win95btn" onclick="clearBoard()" title="Clear your view">Clear</div>
                             </div>
                             <!-- Canvas -->
-                            <div class="sink flex-grow relative overflow-hidden touch-none" id="canvas-container" style="height:66vh;background:#9b9b9b;touch-action:none;display:flex;align-items:center;justify-content:center;">
-                                <canvas id="mesh-canvas" class="block touch-none relative z-10" style="background:#ffffff;"></canvas>
+                            <div class="sink flex-grow relative overflow-hidden touch-none" id="canvas-container" style="height:76vh;background:#ffffff;touch-action:none;">
+                                <canvas id="mesh-canvas" class="w-full h-full block touch-none relative z-10"></canvas>
                             </div>
                         </div>
                         <!-- Palette + current color -->
@@ -538,8 +538,6 @@ plugins: []
 
     <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
     <script>
-        // Fixed virtual board so drawings keep their shape across different screen sizes (fit/letterbox mapping).
-        const BOARD_VW = 1440, BOARD_VH = 1024;
         // ===== SUPABASE CONFIG: paste your project values here (Supabase dashboard > Project Settings > API) =====
         const SUPABASE_URL = "https://ykbiodrxidelyzqflrnm.supabase.co";
         const SUPABASE_ANON_KEY = "sb_publishable_RizvVA1HhepU2aBAgWmJdw_4fP_JBB7"; // publishable (anon) key — safe in a website
@@ -580,13 +578,10 @@ plugins: []
                 if (rect.width <= 0 || rect.height <= 0) return;
 
                 const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
-                // Size the canvas to the fixed board aspect (BOARD_VW:BOARD_VH), fit inside the container and centered.
-                // The container shows a gray margin around it; drawings keep their shape on every screen.
-                const fit = Math.min(rect.width / BOARD_VW, rect.height / BOARD_VH) || 0;
-                const dispW = Math.max(1, Math.floor(BOARD_VW * fit));
-                const dispH = Math.max(1, Math.floor(BOARD_VH * fit));
-                const w = Math.floor(dispW * dpr);
-                const h = Math.floor(dispH * dpr);
+                // Canvas fills the whole area (no dead margins). Shapes stay un-squashed because both
+                // axes are scaled off the width (see normalizePoint/denormalizePoint).
+                const w = Math.floor(rect.width * dpr);
+                const h = Math.floor(rect.height * dpr);
 
                 if (w === lastW && h === lastH && dpr === lastDpr) return;
                 lastW = w; lastH = h; lastDpr = dpr;
@@ -596,8 +591,8 @@ plugins: []
 
                 ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.scale(dpr, dpr);
-                canvas.style.width = `${dispW}px`;
-                canvas.style.height = `${dispH}px`;
+                canvas.style.width = `${rect.width}px`;
+                canvas.style.height = `${rect.height}px`;
 
                 ctx.lineCap = 'round';
                 ctx.lineJoin = 'round';
@@ -686,8 +681,10 @@ plugins: []
         }
 
         function redrawCanvas() { if (!ctx) return; const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); const prevByUser = {}; strokeHistory.forEach(s => { if(!s.p || s.p.length === 0) return; const uid = s.id || '_'; if (s.t === 'spray') { for(let i=0;i<s.p.length;i++){ const raw=s.p[i]; if(raw===null) continue; drawSprayPoint(ctx, denormalizePoint(raw), s.c); } prevByUser[uid] = null; return; } let prev = prevByUser[uid] || null; for(let i=0; i<s.p.length; i++) { const raw = s.p[i]; if(raw === null) { prev = null; continue; } const pt = denormalizePoint(raw); if(prev) { const mid = { x: prev.x + (pt.x - prev.x) / 2, y: prev.y + (pt.y - prev.y) / 2 }; drawCurveSegment(ctx, prev, mid, pt, s.c, s.t, s.w); } else { drawDot(ctx, pt, s.c, s.w, s.t); } prev = pt; } prevByUser[uid] = prev; }); updateStats(); }
-        function normalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); if (!rect.width || !rect.height) return {x:0, y:0}; let nx = p.x / rect.width, ny = p.y / rect.height; nx = Math.max(0, Math.min(1, nx)); ny = Math.max(0, Math.min(1, ny)); return { x: parseFloat(nx.toFixed(4)), y: parseFloat(ny.toFixed(4)) }; }
-        function denormalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); return { x: p.x * rect.width, y: p.y * rect.height }; }
+        // Both axes are normalized against WIDTH so the scale is uniform across devices — a circle stays a circle
+        // whatever the screen shape (no squash), while the canvas still fills the whole area edge to edge.
+        function normalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); if (!rect.width) return {x:0, y:0}; let nx = p.x / rect.width, ny = p.y / rect.width; nx = Math.max(0, Math.min(1, nx)); ny = Math.max(0, ny); return { x: parseFloat(nx.toFixed(4)), y: parseFloat(ny.toFixed(4)) }; }
+        function denormalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); return { x: p.x * rect.width, y: p.y * rect.width }; }
         function drawCurveSegment(context, start, mid, end, color, tool, size) { const s = Math.min(Math.max(1, size || 4), 60); context.beginPath(); if(tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; context.lineWidth = s * 1.5; } else { context.globalCompositeOperation = 'source-over'; context.lineWidth = s; context.strokeStyle = safeColor(color); } context.moveTo(start.x, start.y); context.quadraticCurveTo(start.x, start.y, mid.x, mid.y); context.lineTo(end.x, end.y); context.stroke(); context.closePath(); context.globalCompositeOperation = 'source-over'; }
         function drawRemoteBatch(userId, points, color, tool, size) { if (!points || points.length === 0) return; if (tool === 'spray') { for (let i = 0; i < points.length; i++) { const rp = points[i]; if (rp === null) continue; drawSprayPoint(ctx, denormalizePoint(rp), color); } remoteUsers[userId] = null; return; } let prevPoint = remoteUsers[userId]; for (let i = 0; i < points.length; i++) { const rawP = points[i]; if (rawP === null) { remoteUsers[userId] = null; prevPoint = null; continue; } const currentPoint = denormalizePoint(rawP); if (prevPoint) { const mid = { x: prevPoint.x + (currentPoint.x - prevPoint.x) / 2, y: prevPoint.y + (currentPoint.y - prevPoint.y) / 2 }; drawCurveSegment(ctx, prevPoint, mid, currentPoint, color, tool, size || 4); } else { drawDot(ctx, currentPoint, color, size || 4, tool); } prevPoint = currentPoint; remoteUsers[userId] = currentPoint; } }
         window.clearBoard = () => { if(confirm('Clear the board for EVERYONE?\n\nThis wipes it for all viewers and cannot be undone.')) { clearCanvasLocally(true); if (isConnected && boardChannel) { const ts = Date.now(); boardChannel.send({ type: 'broadcast', event: 'clear', payload: { ts } }); sb.from('board_events').insert({ kind: 'clear', client: CLIENT_ID, ts, data: {} }).then(({ error }) => { if (error) console.warn('Clear save failed', error.message); }); showToast("Board cleared for everyone"); } else { showToast("Offline: cleared your view only"); } } };
