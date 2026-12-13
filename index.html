@@ -325,32 +325,74 @@ plugins: []
 
             <!-- WHITEBOARD PAGE -->
             <section id="paint" class="page-section w-full h-full pt-2 active">
-                <div class="flex flex-col w-full h-[85vh] bg-[#090909] rounded-xl border border-white/10 shadow-2xl overflow-hidden relative group">
-                    <div class="absolute top-0 left-0 right-0 h-10 bg-[#1a1a1a]/80 backdrop-blur-md z-30 flex items-center justify-between px-4 border-b border-white/5 pointer-events-none">
-                        <div class="flex items-center gap-4 pointer-events-auto">
-                            <div class="flex items-center gap-2"><span class="text-[10px] font-mono text-neutral-400 uppercase tracking-widest">Global Sync</span><div class="flex items-center gap-1.5 ml-1 bg-black/40 px-2 py-0.5 rounded border border-white/5"><div class="w-1.5 h-1.5 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)] transition-colors duration-300" id="status-dot"></div><span class="text-[9px] text-neutral-300" id="status-text">Disconnected</span></div></div>
-                            <div class="hidden sm:flex items-center gap-2 px-3 py-1 bg-white/[0.03] rounded-md border border-white/5">
-                                <div class="flex items-center gap-1.5"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-atom text-cyan-400 w-3 h-3"><circle cx="12" cy="12" r="1"></circle><path d="M20.2 20.2c2.04-2.03.02-7.36-4.5-11.9-4.54-4.52-9.87-6.54-11.9-4.5-2.04 2.03-.02 7.36 4.5 11.9 4.54 4.52 9.87 6.54 11.9 4.5Z"></path><path d="M15.7 15.7c4.52-4.54 6.54-9.87 4.5-11.9-2.03-2.04-7.36-.02-11.9 4.5-4.52 4.54-6.54 9.87-4.5 11.9 2.03 2.04 7.36.02 11.9-4.5Z"></path></svg><span class="text-[9px] text-neutral-500 font-semibold font-mono">REACT</span></div>
+                <style>
+                    #paint .pwin{background:#c0c0c0;border:3px solid;border-color:#dfdfdf #000 #000 #dfdfdf;box-shadow:inset 1px 1px 0 #fff, inset -1px -1px 0 #808080;}
+                    #paint .tbar{background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:bold;font-size:12px;display:flex;align-items:center;justify-content:space-between;padding:2px 2px 2px 4px;}
+                    #paint .tbtn{width:16px;height:14px;background:#c0c0c0;border:1px solid;border-color:#fff #000 #000 #fff;color:#000;font-size:9px;line-height:1;display:flex;align-items:center;justify-content:center;font-weight:bold;cursor:default;}
+                    #paint .mbar{display:flex;gap:1px;padding:1px 2px;font-size:11px;color:#000;}
+                    #paint .mbar span{padding:1px 6px;cursor:default;}
+                    #paint .mbar span:hover{background:#000080;color:#fff;}
+                    #paint .tool{width:30px;height:28px;background:#c0c0c0;border:2px solid;border-color:#fff #808080 #808080 #fff;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#000;}
+                    #paint .tool.active{border-color:#808080 #fff #fff #808080;background:#b4b4b4;}
+                    #paint .sizebox{background:#fff;border:2px solid;border-color:#808080 #fff #fff #808080;padding:5px 4px;display:flex;flex-direction:column;gap:5px;}
+                    #paint .sizebtn{height:16px;display:flex;align-items:center;justify-content:center;cursor:pointer;background:#fff;padding:0 3px;}
+                    #paint .sizebtn.active{background:#000080;}
+                    #paint .sizebtn .bar{width:100%;background:#000;border-radius:3px;}
+                    #paint .sizebtn.active .bar{background:#fff;}
+                    #paint .sink{border:2px solid;border-color:#808080 #fff #fff #808080;}
+                    #paint .pal{width:15px;height:15px;border:1px solid;border-color:#808080 #dfdfdf #dfdfdf #808080;cursor:pointer;padding:0;display:block;}
+                    #paint #canvas-container{cursor:crosshair;}
+                </style>
+                <div class="mx-auto w-full" style="max-width:1040px;font-family:Tahoma,'MS Sans Serif',Geneva,sans-serif;">
+                    <div class="pwin flex flex-col">
+                        <!-- Title bar -->
+                        <div class="tbar">
+                            <div class="flex items-center gap-1.5"><span style="font-size:12px;">🎨</span><span>untitled - Paint</span></div>
+                            <div class="flex items-center gap-[2px]">
+                                <div class="tbtn">_</div><div class="tbtn">☐</div><div class="tbtn">✕</div>
                             </div>
                         </div>
-                        <div class="text-[9px] text-neutral-500 font-mono hidden sm:block">Storage: <span id="storage-disp">0</span>% | Items: <span id="obj-count">0</span></div>
-                    </div>
-
-                    <div class="absolute left-4 top-14 bottom-4 w-14 z-30 flex flex-col items-center justify-between pointer-events-none">
-                        <div class="pointer-events-auto bg-[#1a1a1a]/95 backdrop-blur-md rounded-xl p-2 flex flex-col gap-3 border border-white/10 shadow-2xl">
-                            <button class="tool-btn active" id="btn-brush" onclick="setTool('brush')" title="Brush"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-lucide="brush" class="lucide lucide-brush"><path d="m11 10 3 3"></path><path d="M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z"></path><path d="M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031"></path></svg></button>
-                            <button class="tool-btn" id="btn-eraser" onclick="setTool('eraser')" title="Eraser"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" data-lucide="eraser" class="lucide lucide-eraser"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"></path><path d="m5.082 11.09 8.828 8.828"></path></svg></button>
+                        <!-- Menu bar -->
+                        <div class="mbar"><span><u>F</u>ile</span><span><u>E</u>dit</span><span><u>V</u>iew</span><span><u>I</u>mage</span><span><u>O</u>ptions</span><span><u>H</u>elp</span></div>
+                        <!-- Body: toolbox + canvas -->
+                        <div class="flex gap-1 px-1 pb-1" style="align-items:stretch;">
+                            <!-- Toolbox -->
+                            <div class="flex flex-col gap-2" style="width:72px;flex-shrink:0;">
+                                <div class="grid grid-cols-2 gap-[3px] p-[3px] sink" style="background:#c0c0c0;">
+                                    <button class="tool active" id="btn-brush" onclick="setTool('brush')" title="Brush"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg></button>
+                                    <button class="tool" id="btn-pencil" onclick="setTool('pencil')" title="Pencil"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+                                    <button class="tool" id="btn-spray" onclick="setTool('spray')" title="Airbrush"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="9" width="7" height="12" rx="1"/><path d="M9 9V6h3v3"/><path d="M15 5h.01M17 3h.01M17 7h.01M19 5h.01"/></svg></button>
+                                    <button class="tool" id="btn-eraser" onclick="setTool('eraser')" title="Eraser"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/></svg></button>
+                                </div>
+                                <!-- Size box -->
+                                <div class="sizebox">
+                                    <div class="sizebtn" onclick="setSize(2,this)"><div class="bar" style="height:2px;"></div></div>
+                                    <div class="sizebtn active" onclick="setSize(4,this)"><div class="bar" style="height:4px;"></div></div>
+                                    <div class="sizebtn" onclick="setSize(8,this)"><div class="bar" style="height:7px;"></div></div>
+                                    <div class="sizebtn" onclick="setSize(14,this)"><div class="bar" style="height:11px;"></div></div>
+                                    <div class="sizebtn" onclick="setSize(22,this)"><div class="bar" style="height:16px;"></div></div>
+                                </div>
+                            </div>
+                            <!-- Canvas -->
+                            <div class="sink flex-grow relative overflow-hidden touch-none" id="canvas-container" style="height:66vh;background:#ffffff;touch-action:none;">
+                                <canvas id="mesh-canvas" class="w-full h-full block touch-none relative z-10"></canvas>
+                            </div>
                         </div>
-                        <div class="pointer-events-auto bg-[#1a1a1a]/95 backdrop-blur-md rounded-xl py-4 px-2 flex items-center justify-center border border-white/10 shadow-2xl h-40">
-                            <div class="h-full flex items-center justify-center w-full relative"><div class="absolute h-full w-0.5 bg-white/10 rounded-full"></div><input type="range" min="1" max="100" value="4" class="absolute -rotate-90 w-32 h-6 cursor-pointer z-10" id="size-slider" oninput="updateSize(this.value)" title="Brush Size"></div>
+                        <!-- Palette + current color -->
+                        <div class="flex items-center gap-2 px-1 pb-1" style="color:#000;">
+                            <div class="sink flex items-center justify-center" style="width:46px;height:38px;background:#c0c0c0;flex-shrink:0;">
+                                <div id="current-color" style="width:22px;height:22px;background:#000000;border:1px solid;border-color:#808080 #fff #fff #808080;"></div>
+                            </div>
+                            <div class="grid grid-rows-2 grid-flow-col gap-[2px] p-[2px] sink" style="background:#c0c0c0;" id="palette"></div>
                         </div>
-                        <div class="pointer-events-auto bg-[#1a1a1a]/95 backdrop-blur-md rounded-xl p-2 flex flex-col gap-2 border border-white/10 shadow-2xl max-h-[30vh] overflow-y-auto scrollbar-hide">
-                            <div class="color-swatch active bg-cyan-400" onclick="setColor('#22d3ee', this)"></div><div class="color-swatch bg-white" onclick="setColor('#ffffff', this)"></div><div class="color-swatch bg-orange-400" onclick="setColor('#fb923c', this)"></div><div class="color-swatch bg-emerald-400" onclick="setColor('#34d399', this)"></div><div class="color-swatch bg-fuchsia-500" onclick="setColor('#d946ef', this)"></div><div class="color-swatch bg-indigo-500" onclick="setColor('#6366f1', this)"></div>
+                        <!-- Status bar -->
+                        <div class="flex items-stretch gap-1 px-1 pb-1" style="font-size:10px;color:#000;">
+                            <div class="sink px-2 py-[2px] flex items-center gap-1.5" style="background:#c0c0c0;flex-grow:1;">
+                                <span class="w-2 h-2 rounded-full inline-block" style="background:#c00;" id="status-dot"></span>
+                                <span id="status-text">Disconnected</span>
+                            </div>
+                            <div class="sink px-2 py-[2px]" style="background:#c0c0c0;">Items: <span id="obj-count">0</span> <span class="hidden">|<span id="storage-disp">0</span></span></div>
                         </div>
-                    </div>
-                    <div class="absolute inset-0 bg-[#121212] cursor-crosshair overflow-hidden touch-none" id="canvas-container" style="touch-action: none;">
-                        <div class="absolute inset-0 opacity-[0.05] pointer-events-none" style="background-image: linear-gradient(#444 1px, transparent 1px), linear-gradient(90deg, #444 1px, transparent 1px); background-size: 50px 50px;"></div>
-                        <canvas id="mesh-canvas" class="w-full h-full block touch-none relative z-10"></canvas>
                     </div>
                 </div>
             </section>
@@ -486,7 +528,10 @@ plugins: []
         const BOARD_CHANNEL = "knoetix-board-v3"; const CLIENT_ID = "k_user_" + Math.random().toString(16).substr(2, 6); const AUTO_WIPE_MS = 24 * 60 * 60 * 1000;
         let sb = null; let boardChannel = null; let isConnected = false;
         const canvas = document.getElementById('mesh-canvas'); const ctx = canvas.getContext('2d', { desynchronized: true, alpha: true });
-        let isDrawing = false; let lastPoint = null; let myColor = '#22d3ee'; let myTool = 'brush'; let mySize = 4; let localBatch = []; let batchTimer = null; const BATCH_INTERVAL = 30;
+        let isDrawing = false; let lastPoint = null; let myColor = '#000000'; let myTool = 'brush'; let mySize = 4; let localBatch = []; let batchTimer = null; const BATCH_INTERVAL = 30; let sprayTimer = null;
+        function sprayScatter(center) { const r = Math.max(4, mySize * 1.6); const n = Math.max(6, Math.round(mySize * 1.2)); const pts = []; for (let i = 0; i < n; i++) { const ang = Math.random() * Math.PI * 2; const rad = Math.sqrt(Math.random()) * r; pts.push({ x: center.x + Math.cos(ang) * rad, y: center.y + Math.sin(ang) * rad }); } return pts; }
+        function drawSprayPoint(context, pt, color) { context.globalCompositeOperation = 'source-over'; context.fillStyle = color; context.beginPath(); context.arc(pt.x, pt.y, 0.8, 0, Math.PI * 2); context.fill(); }
+        function drawDot(context, pt, color, size, tool) { context.beginPath(); if (tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; } else { context.globalCompositeOperation = 'source-over'; context.fillStyle = color; } context.arc(pt.x, pt.y, Math.max(0.5, size / 2), 0, Math.PI * 2); context.fill(); context.globalCompositeOperation = 'source-over'; }
         let strokeHistory = []; let remoteUsers = {}; 
         function loadLocal() { try { const saved = localStorage.getItem('knoetix_board_v2'); if(saved) { const parsed = JSON.parse(saved); const now = Date.now(); strokeHistory = parsed.filter(s => (now - s.ts) < AUTO_WIPE_MS); redrawCanvas(); updateStats(); } } catch(e) {} }
         function saveLocal() { try { if(strokeHistory.length > 5000) strokeHistory = strokeHistory.slice(-5000); localStorage.setItem('knoetix_board_v2', JSON.stringify(strokeHistory)); updateStats(); } catch(e) {} }
@@ -557,19 +602,25 @@ plugins: []
                 return { x: clientX - rect.left, y: clientY - rect.top };
             };
 
+            const sprayTick = () => {
+                if (!isDrawing || myTool !== 'spray' || !lastPoint) return;
+                const pts = sprayScatter(lastPoint);
+                pts.forEach(p => { drawSprayPoint(ctx, p, myColor); localBatch.push(normalizePoint(p)); });
+            };
+
             const start = (e) => {
-                if (e.touches && e.touches.length > 1) return; 
+                if (e.touches && e.touches.length > 1) return;
                 if (e.cancelable) e.preventDefault();
                 isDrawing = true;
                 const pos = getPos(e);
                 lastPoint = pos;
-                localBatch.push(normalizePoint(pos));
-                ctx.beginPath();
-                ctx.fillStyle = myTool === 'eraser' ? '#121212' : myColor;
-                ctx.globalCompositeOperation = myTool === 'eraser' ? 'destination-out' : 'source-over';
-                ctx.arc(pos.x, pos.y, mySize / 2, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.globalCompositeOperation = 'source-over';
+                if (myTool === 'spray') {
+                    sprayTick();
+                    if (!sprayTimer) sprayTimer = setInterval(sprayTick, 45);
+                } else {
+                    localBatch.push(normalizePoint(pos));
+                    drawDot(ctx, pos, myColor, mySize, myTool);
+                }
                 if (!batchTimer) batchTimer = setInterval(flushBatch, BATCH_INTERVAL);
             };
 
@@ -578,6 +629,7 @@ plugins: []
                 if (e.touches && e.touches.length > 1) { end(); return; }
                 if (e.cancelable) e.preventDefault();
                 const currentPoint = getPos(e);
+                if (myTool === 'spray') { lastPoint = currentPoint; return; }
                 const midPoint = { x: lastPoint.x + (currentPoint.x - lastPoint.x) / 2, y: lastPoint.y + (currentPoint.y - lastPoint.y) / 2 };
                 drawCurveSegment(ctx, lastPoint, midPoint, currentPoint, myColor, myTool, mySize);
                 localBatch.push(normalizePoint(currentPoint));
@@ -587,6 +639,7 @@ plugins: []
             const end = () => {
                 if (!isDrawing) return;
                 isDrawing = false;
+                if (sprayTimer) { clearInterval(sprayTimer); sprayTimer = null; }
                 localBatch.push(null);
                 flushBatch();
                 clearInterval(batchTimer);
@@ -602,11 +655,11 @@ plugins: []
             window.addEventListener('touchcancel', end);
         }
 
-        function redrawCanvas() { if (!ctx) return; const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); const prevByUser = {}; strokeHistory.forEach(s => { if(!s.p || s.p.length === 0) return; const uid = s.id || '_'; let prev = prevByUser[uid] || null; for(let i=0; i<s.p.length; i++) { const raw = s.p[i]; if(raw === null) { prev = null; continue; } const pt = denormalizePoint(raw); if(prev) { const mid = { x: prev.x + (pt.x - prev.x) / 2, y: prev.y + (pt.y - prev.y) / 2 }; drawCurveSegment(ctx, prev, mid, pt, s.c, s.t, s.w); } else { ctx.beginPath(); ctx.fillStyle = s.t === 'eraser' ? '#121212' : s.c; ctx.globalCompositeOperation = s.t === 'eraser' ? 'destination-out' : 'source-over'; ctx.arc(pt.x, pt.y, s.w / 2, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; } prev = pt; } prevByUser[uid] = prev; }); updateStats(); }
+        function redrawCanvas() { if (!ctx) return; const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); const prevByUser = {}; strokeHistory.forEach(s => { if(!s.p || s.p.length === 0) return; const uid = s.id || '_'; if (s.t === 'spray') { for(let i=0;i<s.p.length;i++){ const raw=s.p[i]; if(raw===null) continue; drawSprayPoint(ctx, denormalizePoint(raw), s.c); } prevByUser[uid] = null; return; } let prev = prevByUser[uid] || null; for(let i=0; i<s.p.length; i++) { const raw = s.p[i]; if(raw === null) { prev = null; continue; } const pt = denormalizePoint(raw); if(prev) { const mid = { x: prev.x + (pt.x - prev.x) / 2, y: prev.y + (pt.y - prev.y) / 2 }; drawCurveSegment(ctx, prev, mid, pt, s.c, s.t, s.w); } else { drawDot(ctx, pt, s.c, s.w, s.t); } prev = pt; } prevByUser[uid] = prev; }); updateStats(); }
         function normalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); if (rect.width === 0 || rect.height === 0) return {x:0, y:0}; return { x: parseFloat((p.x / rect.width).toFixed(4)), y: parseFloat((p.y / rect.height).toFixed(4)) }; }
         function denormalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); return { x: p.x * rect.width, y: p.y * rect.height }; }
         function drawCurveSegment(context, start, mid, end, color, tool, size) { context.beginPath(); if(tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; context.lineWidth = size * 1.5; } else { context.globalCompositeOperation = 'source-over'; context.lineWidth = size; context.strokeStyle = color; } context.moveTo(start.x, start.y); context.quadraticCurveTo(start.x, start.y, mid.x, mid.y); context.lineTo(end.x, end.y); context.stroke(); context.closePath(); context.globalCompositeOperation = 'source-over'; }
-        function drawRemoteBatch(userId, points, color, tool, size) { if (!points || points.length === 0) return; let prevPoint = remoteUsers[userId]; for (let i = 0; i < points.length; i++) { const rawP = points[i]; if (rawP === null) { remoteUsers[userId] = null; prevPoint = null; continue; } const currentPoint = denormalizePoint(rawP); if (prevPoint) { const mid = { x: prevPoint.x + (currentPoint.x - prevPoint.x) / 2, y: prevPoint.y + (currentPoint.y - prevPoint.y) / 2 }; drawCurveSegment(ctx, prevPoint, mid, currentPoint, color, tool, size || 4); } else { ctx.beginPath(); ctx.fillStyle = tool === 'eraser' ? '#121212' : color; ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over'; ctx.arc(currentPoint.x, currentPoint.y, (size || 4) / 2, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; } prevPoint = currentPoint; remoteUsers[userId] = currentPoint; } }
+        function drawRemoteBatch(userId, points, color, tool, size) { if (!points || points.length === 0) return; if (tool === 'spray') { for (let i = 0; i < points.length; i++) { const rp = points[i]; if (rp === null) continue; drawSprayPoint(ctx, denormalizePoint(rp), color); } remoteUsers[userId] = null; return; } let prevPoint = remoteUsers[userId]; for (let i = 0; i < points.length; i++) { const rawP = points[i]; if (rawP === null) { remoteUsers[userId] = null; prevPoint = null; continue; } const currentPoint = denormalizePoint(rawP); if (prevPoint) { const mid = { x: prevPoint.x + (currentPoint.x - prevPoint.x) / 2, y: prevPoint.y + (currentPoint.y - prevPoint.y) / 2 }; drawCurveSegment(ctx, prevPoint, mid, currentPoint, color, tool, size || 4); } else { drawDot(ctx, currentPoint, color, size || 4, tool); } prevPoint = currentPoint; remoteUsers[userId] = currentPoint; } }
         window.broadcastClear = () => { if(confirm('Clear board for everyone?')) { clearCanvasLocally(true); if (isConnected && boardChannel) { const ts = Date.now(); boardChannel.send({ type: 'broadcast', event: 'clear', payload: { ts } }); sb.from('board_events').insert({ kind: 'clear', client: CLIENT_ID, ts, data: {} }).then(({ error }) => { if (error) console.warn('Clear save failed', error.message); }); showToast("Global board cleared"); } else { showToast("Offline: Local clear only"); } } };
         function clearCanvasLocally(save = true) { if(ctx && canvas) { const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); } strokeHistory = []; remoteUsers = {}; if(save) { localStorage.removeItem('knoetix_board_v2'); } updateStats(); }
         function updateStatus(state) { const dot = document.getElementById('status-dot'); const txt = document.getElementById('status-text'); if(state === true) { dot.classList.replace('bg-red-500', 'bg-emerald-500'); dot.classList.replace('bg-yellow-500', 'bg-emerald-500'); txt.innerText = "Live Sync"; txt.classList.add('text-emerald-400'); } else if (state === 'connecting') { dot.classList.replace('bg-emerald-500', 'bg-yellow-500'); dot.classList.replace('bg-red-500', 'bg-yellow-500'); txt.innerText = "Connecting..."; txt.classList.remove('text-emerald-400'); } else { dot.classList.replace('bg-emerald-500', 'bg-red-500'); dot.classList.replace('bg-yellow-500', 'bg-red-500'); txt.innerText = "Offline"; txt.classList.remove('text-emerald-400'); } }
@@ -616,9 +669,11 @@ plugins: []
             const pct = Math.min(100, Math.ceil((saved.length / 5000000) * 100)); 
             document.getElementById('storage-disp').innerText = pct; 
         }
-        window.setColor = (c, el) => { myColor = c; myTool = 'brush'; document.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('active')); if(el) el.classList.add('active'); document.getElementById('btn-brush').classList.add('active'); document.getElementById('btn-eraser').classList.remove('active'); };
-        window.setTool = (t) => { myTool = t; document.getElementById('btn-brush').classList.toggle('active', t === 'brush'); document.getElementById('btn-eraser').classList.toggle('active', t === 'eraser'); };
+        window.setColor = (c, el) => { myColor = c; const cc = document.getElementById('current-color'); if (cc) cc.style.background = c; if (myTool === 'eraser') setTool('brush'); };
+        window.setTool = (t) => { myTool = t; ['brush','pencil','spray','eraser'].forEach(k => { const b = document.getElementById('btn-' + k); if (b) b.classList.toggle('active', k === t); }); };
+        window.setSize = (val, el) => { mySize = parseInt(val); document.querySelectorAll('#paint .sizebtn').forEach(s => s.classList.remove('active')); if (el) el.classList.add('active'); };
         window.updateSize = (val) => { mySize = parseInt(val); };
+        (function buildPalette(){ const pal = document.getElementById('palette'); if(!pal) return; const colors = ['#000000','#808080','#800000','#808000','#008000','#008080','#000080','#800080','#808040','#004040','#0080ff','#004080','#8000ff','#804000','#ffffff','#c0c0c0','#ff0000','#ffff00','#00ff00','#00ffff','#0000ff','#ff00ff','#ffff80','#00ff80','#80ffff','#8080ff','#ff0080','#ff8040']; colors.forEach(c => { const b = document.createElement('button'); b.className = 'pal'; b.style.background = c; b.title = c; b.onclick = () => setColor(c); pal.appendChild(b); }); })();
     </script>
     <script>
         lucide.createIcons();
