@@ -9,7 +9,7 @@
 <meta property="og:description" content="A real-time collaborative paint board. Jump in and draw with whoever's online.">
 <meta property="og:image" content="https://knoetix.github.io/whiteboard/cube-logo.png">
 <meta property="og:image:alt" content="Knoetix cube logo">
-<meta name="twitter:card" content="summary">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Knoetix Whiteboard">
 <meta name="twitter:description" content="A real-time collaborative paint board. Jump in and draw with whoever's online.">
 <meta name="twitter:image" content="https://knoetix.github.io/whiteboard/cube-logo.png">
@@ -378,6 +378,7 @@ plugins: []
                                     <button class="tool" id="btn-pencil" onclick="setTool('pencil')" title="Pencil"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
                                     <button class="tool" id="btn-spray" onclick="setTool('spray')" title="Airbrush"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="9" width="7" height="12" rx="1"/><path d="M9 9V6h3v3"/><path d="M15 5h.01M17 3h.01M17 7h.01M19 5h.01"/></svg></button>
                                     <button class="tool" id="btn-eraser" onclick="setTool('eraser')" title="Eraser"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21"/><path d="m5.082 11.09 8.828 8.828"/></svg></button>
+                                    <button class="tool" id="btn-hand" onclick="setTool('hand')" title="Move / pan around the board"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
                                 </div>
                                 <!-- Size box -->
                                 <div class="sizebox">
@@ -387,8 +388,13 @@ plugins: []
                                     <div class="sizebtn" onclick="setSize(14,this)"><div class="bar" style="height:11px;"></div></div>
                                     <div class="sizebtn" onclick="setSize(22,this)"><div class="bar" style="height:16px;"></div></div>
                                 </div>
+                                <div class="flex gap-[3px]">
+                                    <div class="win95btn flex-1" onclick="zoomOut()" title="Zoom out" style="padding-left:0;padding-right:0;">&#8722;</div>
+                                    <div class="win95btn flex-1" onclick="resetView()" title="Reset view" style="padding-left:0;padding-right:0;font-size:9px;">FIT</div>
+                                    <div class="win95btn flex-1" onclick="zoomIn()" title="Zoom in" style="padding-left:0;padding-right:0;">+</div>
+                                </div>
                                 <div class="win95btn" onclick="shareBoard()" title="Copy link to share">Share</div>
-                                <div class="win95btn" onclick="clearBoard()" title="Clear your view">Clear</div>
+                                <div class="win95btn" onclick="clearBoard()" title="Clear the board for everyone">Clear</div>
                             </div>
                             <!-- Canvas -->
                             <div class="sink flex-grow relative overflow-hidden touch-none" id="canvas-container" style="height:76vh;background:#ffffff;touch-action:none;">
@@ -546,16 +552,26 @@ plugins: []
         let sb = null; let boardChannel = null; let isConnected = false;
         const canvas = document.getElementById('mesh-canvas'); const ctx = canvas.getContext('2d', { desynchronized: true, alpha: true });
         let isDrawing = false; let lastPoint = null; let myColor = '#000000'; let myTool = 'brush'; let mySize = 4; let localBatch = []; let batchTimer = null; const BATCH_INTERVAL = 30; let sprayTimer = null;
+        // Shared infinite canvas: strokes are stored in WORLD coordinates; each client has its own viewport (pan + zoom).
+        let view = { x: 0, y: 0, scale: 1 }; let viewReady = false; let isPanning = false; let panLast = null; let gesture = null; let renderRaf = null;
+        const WREF = 1200, MIN_SCALE = 0.15, MAX_SCALE = 6;
+        function homeView() { const rect = canvas.getBoundingClientRect(); view.scale = (rect.width || WREF) / WREF; view.x = 0; view.y = 0; }
+        function scheduleRender() { if (renderRaf) return; renderRaf = requestAnimationFrame(() => { renderRaf = null; redrawCanvas(); }); }
+        function panBy(dx, dy) { view.x -= dx / view.scale; view.y -= dy / view.scale; scheduleRender(); }
+        function zoomAt(cx, cy, factor) { const ns = Math.max(MIN_SCALE, Math.min(MAX_SCALE, view.scale * factor)); if (ns === view.scale) return; const wx = cx / view.scale + view.x, wy = cy / view.scale + view.y; view.scale = ns; view.x = wx - cx / ns; view.y = wy - cy / ns; scheduleRender(); }
+        window.zoomIn = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.25); };
+        window.zoomOut = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 0.8); };
+        window.resetView = () => { homeView(); scheduleRender(); };
         function sprayScatter(center) { const r = Math.max(4, mySize * 1.6); const n = Math.max(6, Math.round(mySize * 1.2)); const pts = []; for (let i = 0; i < n; i++) { const ang = Math.random() * Math.PI * 2; const rad = Math.sqrt(Math.random()) * r; pts.push({ x: center.x + Math.cos(ang) * rad, y: center.y + Math.sin(ang) * rad }); } return pts; }
         function drawSprayPoint(context, pt, color) { context.globalCompositeOperation = 'source-over'; context.fillStyle = safeColor(color); context.beginPath(); context.arc(pt.x, pt.y, 0.8, 0, Math.PI * 2); context.fill(); }
-        function drawDot(context, pt, color, size, tool) { const s = Math.min(Math.max(1, size || 4), 60); context.beginPath(); if (tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; } else { context.globalCompositeOperation = 'source-over'; context.fillStyle = safeColor(color); } context.arc(pt.x, pt.y, Math.max(0.5, s / 2), 0, Math.PI * 2); context.fill(); context.globalCompositeOperation = 'source-over'; }
+        function drawDot(context, pt, color, size, tool) { const s = Math.min(Math.max(0.3, size || 4), 400); context.beginPath(); if (tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; } else { context.globalCompositeOperation = 'source-over'; context.fillStyle = safeColor(color); } context.arc(pt.x, pt.y, Math.max(0.5, s / 2), 0, Math.PI * 2); context.fill(); context.globalCompositeOperation = 'source-over'; }
         const ALLOWED_TOOLS = { brush: 1, pencil: 1, spray: 1, eraser: 1 };
         function safeColor(c) { return (typeof c === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c)) ? c : '#000000'; }
         function validStroke(d) { return d && typeof d === 'object' && typeof d.ts === 'number' && typeof d.id === 'string' && d.id.length <= 40 && ALLOWED_TOOLS[d.t] && Array.isArray(d.p) && d.p.length <= 6000; }
         let strokeHistory = []; let remoteUsers = {}; 
-        function loadLocal() { try { const saved = localStorage.getItem('knoetix_board_v2'); if(saved) { const parsed = JSON.parse(saved); const now = Date.now(); strokeHistory = parsed.filter(s => (now - s.ts) < AUTO_WIPE_MS); redrawCanvas(); updateStats(); } } catch(e) {} }
-        function saveLocal() { try { if(strokeHistory.length > 5000) strokeHistory = strokeHistory.slice(-5000); localStorage.setItem('knoetix_board_v2', JSON.stringify(strokeHistory)); updateStats(); } catch(e) {} }
-        function flushBatch() { if (localBatch.length === 0) return; const strokeObj = { id: CLIENT_ID, ts: Date.now(), c: myColor, t: myTool, w: parseInt(mySize), p: localBatch }; localBatch = []; strokeHistory.push(strokeObj); saveLocal(); if (isConnected && boardChannel) { boardChannel.send({ type: 'broadcast', event: 'draw', payload: strokeObj }); sb.from('board_events').insert({ kind: 'draw', client: CLIENT_ID, ts: strokeObj.ts, data: strokeObj }).then(({ error }) => { if (error) console.warn('Save failed', error.message); }); } }
+        function loadLocal() { try { const saved = localStorage.getItem('knoetix_board_v3'); if(saved) { const parsed = JSON.parse(saved); const now = Date.now(); strokeHistory = parsed.filter(s => (now - s.ts) < AUTO_WIPE_MS); redrawCanvas(); updateStats(); } } catch(e) {} }
+        function saveLocal() { try { if(strokeHistory.length > 5000) strokeHistory = strokeHistory.slice(-5000); localStorage.setItem('knoetix_board_v3', JSON.stringify(strokeHistory)); updateStats(); } catch(e) {} }
+        function flushBatch() { if (localBatch.length === 0) return; const worldW = Math.max(0.3, Math.min(300, mySize / view.scale)); const strokeObj = { id: CLIENT_ID, ts: Date.now(), c: myColor, t: myTool, w: parseFloat(worldW.toFixed(2)), p: localBatch }; localBatch = []; strokeHistory.push(strokeObj); saveLocal(); if (isConnected && boardChannel) { boardChannel.send({ type: 'broadcast', event: 'draw', payload: strokeObj }); sb.from('board_events').insert({ kind: 'draw', client: CLIENT_ID, ts: strokeObj.ts, data: strokeObj }).then(({ error }) => { if (error) console.warn('Save failed', error.message); }); } }
         async function loadBoardHistory() { const since = Date.now() - AUTO_WIPE_MS; const { data: clears } = await sb.from('board_events').select('ts').eq('kind', 'clear').gte('ts', since).order('ts', { ascending: false }).limit(1); const from = (clears && clears.length) ? Math.max(since, clears[0].ts) : since; if (clears && clears.length && strokeHistory.some(s => s.ts <= clears[0].ts)) { strokeHistory = strokeHistory.filter(s => s.ts > clears[0].ts); } const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: true }).limit(5000); if (error) { console.warn('History load failed', error.message); return; } mergeHistory((data || []).map(r => r.data)); redrawCanvas(); }
         function initMQTT() { if (isConnected) return; loadLocal(); setupCanvas(); if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !window.supabase) { updateStatus(false); showToast("Offline: add Supabase keys to enable live sync"); return; } if (!sb) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); updateStatus('connecting'); boardChannel = sb.channel(BOARD_CHANNEL, { config: { broadcast: { self: false }, presence: { key: CLIENT_ID } } }); boardChannel.on('broadcast', { event: 'draw' }, ({ payload }) => { const d = payload; if (!d || d.id === CLIENT_ID || !validStroke(d) || Date.now() - d.ts > AUTO_WIPE_MS) return; strokeHistory.push(d); saveLocal(); drawRemoteBatch(d.id, d.p, safeColor(d.c), d.t, d.w); updateStats(); }); boardChannel.on('broadcast', { event: 'clear' }, () => { clearCanvasLocally(true); showToast("Board wiped"); });boardChannel.on('presence', { event: 'sync' }, () => { const n = Object.keys(boardChannel.presenceState()).length; const txt = document.getElementById('status-text'); if (isConnected && txt) txt.innerText = `Live Sync \u2022 ${n} online`; }); boardChannel.subscribe(async (status) => { if (status === 'SUBSCRIBED') { isConnected = true; updateStatus(true); boardChannel.track({ at: Date.now() }); showToast("Syncing board..."); await loadBoardHistory(); } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { isConnected = false; updateStatus(false); } }); }
         function mergeHistory(remoteHist) { const now = Date.now(); const existingKeys = new Set(strokeHistory.map(s => `${s.id}_${s.ts}`)); let added = 0; remoteHist.forEach(s => { if(!validStroke(s) || now - s.ts > AUTO_WIPE_MS) return; const key = `${s.id}_${s.ts}`; if(!existingKeys.has(key)) { strokeHistory.push(s); existingKeys.add(key); added++; } }); if(added > 0) { strokeHistory.sort((a,b) => a.ts - b.ts); saveLocal(); redrawCanvas(); showToast(`Synced ${added} items`); } }
@@ -596,6 +612,7 @@ plugins: []
 
                 ctx.lineCap = 'round';
                 ctx.lineJoin = 'round';
+                if (!viewReady) { homeView(); viewReady = true; }
                 redrawCanvas();
             };
 
@@ -611,20 +628,13 @@ plugins: []
             }
             setTimeout(scheduleResize, 50);
 
-            const getPos = (e) => {
+            const getPos = (e, touch) => {
                 const rect = canvas.getBoundingClientRect();
                 let clientX, clientY;
-                if (e.changedTouches && e.changedTouches.length > 0) {
-                    clientX = e.changedTouches[0].clientX;
-                    clientY = e.changedTouches[0].clientY;
-                } else {
-                    clientX = e.clientX;
-                    clientY = e.clientY;
-                }
-                let x = clientX - rect.left, y = clientY - rect.top;
-                x = Math.max(0, Math.min(rect.width, x));
-                y = Math.max(0, Math.min(rect.height, y));
-                return { x, y };
+                if (touch) { clientX = touch.clientX; clientY = touch.clientY; }
+                else if (e.changedTouches && e.changedTouches.length > 0) { clientX = e.changedTouches[0].clientX; clientY = e.changedTouches[0].clientY; }
+                else { clientX = e.clientX; clientY = e.clientY; }
+                return { x: clientX - rect.left, y: clientY - rect.top };
             };
 
             const sprayTick = () => {
@@ -633,11 +643,14 @@ plugins: []
                 pts.forEach(p => { drawSprayPoint(ctx, p, myColor); localBatch.push(normalizePoint(p)); });
             };
 
+            const cancelDraw = () => { if (!isDrawing) return; isDrawing = false; if (sprayTimer) { clearInterval(sprayTimer); sprayTimer = null; } localBatch.push(null); flushBatch(); if (batchTimer) { clearInterval(batchTimer); batchTimer = null; } };
+
             const start = (e) => {
                 if (e.touches && e.touches.length > 1) return;
                 if (e.cancelable) e.preventDefault();
-                isDrawing = true;
                 const pos = getPos(e);
+                if (myTool === 'hand') { isPanning = true; panLast = pos; return; }
+                isDrawing = true;
                 lastPoint = pos;
                 if (myTool === 'spray') {
                     sprayTick();
@@ -650,8 +663,9 @@ plugins: []
             };
 
             const move = (e) => {
+                if (isPanning) { if (e.cancelable) e.preventDefault(); const p = getPos(e); panBy(p.x - panLast.x, p.y - panLast.y); panLast = p; return; }
                 if (!isDrawing) return;
-                if (e.touches && e.touches.length > 1) { end(); return; }
+                if (e.touches && e.touches.length > 1) { cancelDraw(); return; }
                 if (e.cancelable) e.preventDefault();
                 const currentPoint = getPos(e);
                 if (myTool === 'spray') { lastPoint = currentPoint; return; }
@@ -662,43 +676,63 @@ plugins: []
             };
 
             const end = () => {
-                if (!isDrawing) return;
-                isDrawing = false;
-                if (sprayTimer) { clearInterval(sprayTimer); sprayTimer = null; }
-                localBatch.push(null);
-                flushBatch();
-                clearInterval(batchTimer);
-                batchTimer = null;
+                if (isPanning) { isPanning = false; panLast = null; return; }
+                cancelDraw();
+            };
+
+            // Two-finger pan + pinch-zoom on touch; one finger draws (or pans with the hand tool).
+            const touchStart = (e) => {
+                if (e.touches.length === 2) {
+                    cancelDraw(); isPanning = false;
+                    const a = getPos(e, e.touches[0]), b = getPos(e, e.touches[1]);
+                    gesture = { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, dist: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+                    if (e.cancelable) e.preventDefault();
+                } else if (e.touches.length === 1 && !gesture) { start(e); }
+            };
+            const touchMove = (e) => {
+                if (e.touches.length >= 2 && gesture) {
+                    if (e.cancelable) e.preventDefault();
+                    const a = getPos(e, e.touches[0]), b = getPos(e, e.touches[1]);
+                    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+                    panBy(mx - gesture.mx, my - gesture.my);
+                    zoomAt(mx, my, dist / gesture.dist);
+                    gesture = { mx, my, dist };
+                } else if (e.touches.length === 1 && !gesture) { move(e); }
+            };
+            const touchEnd = (e) => {
+                if (gesture && e.touches.length < 2) gesture = null;
+                if (e.touches.length === 0) end();
             };
 
             canvas.addEventListener('mousedown', start);
             window.addEventListener('mousemove', move);
             window.addEventListener('mouseup', end);
-            canvas.addEventListener('touchstart', start, { passive: false });
-            window.addEventListener('touchmove', move, { passive: false });
-            window.addEventListener('touchend', end);
-            window.addEventListener('touchcancel', end);
+            canvas.addEventListener('wheel', (e) => { e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
+            canvas.addEventListener('touchstart', touchStart, { passive: false });
+            window.addEventListener('touchmove', touchMove, { passive: false });
+            window.addEventListener('touchend', touchEnd);
+            window.addEventListener('touchcancel', touchEnd);
         }
 
-        function redrawCanvas() { if (!ctx) return; const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); const prevByUser = {}; strokeHistory.forEach(s => { if(!s.p || s.p.length === 0) return; const uid = s.id || '_'; if (s.t === 'spray') { for(let i=0;i<s.p.length;i++){ const raw=s.p[i]; if(raw===null) continue; drawSprayPoint(ctx, denormalizePoint(raw), s.c); } prevByUser[uid] = null; return; } let prev = prevByUser[uid] || null; for(let i=0; i<s.p.length; i++) { const raw = s.p[i]; if(raw === null) { prev = null; continue; } const pt = denormalizePoint(raw); if(prev) { const mid = { x: prev.x + (pt.x - prev.x) / 2, y: prev.y + (pt.y - prev.y) / 2 }; drawCurveSegment(ctx, prev, mid, pt, s.c, s.t, s.w); } else { drawDot(ctx, pt, s.c, s.w, s.t); } prev = pt; } prevByUser[uid] = prev; }); updateStats(); }
-        // Both axes are normalized against WIDTH so the scale is uniform across devices — a circle stays a circle
-        // whatever the screen shape (no squash), while the canvas still fills the whole area edge to edge.
-        function normalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); if (!rect.width) return {x:0, y:0}; let nx = p.x / rect.width, ny = p.y / rect.width; nx = Math.max(0, Math.min(1, nx)); ny = Math.max(0, ny); return { x: parseFloat(nx.toFixed(4)), y: parseFloat(ny.toFixed(4)) }; }
-        function denormalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); return { x: p.x * rect.width, y: p.y * rect.width }; }
-        function drawCurveSegment(context, start, mid, end, color, tool, size) { const s = Math.min(Math.max(1, size || 4), 60); context.beginPath(); if(tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; context.lineWidth = s * 1.5; } else { context.globalCompositeOperation = 'source-over'; context.lineWidth = s; context.strokeStyle = safeColor(color); } context.moveTo(start.x, start.y); context.quadraticCurveTo(start.x, start.y, mid.x, mid.y); context.lineTo(end.x, end.y); context.stroke(); context.closePath(); context.globalCompositeOperation = 'source-over'; }
-        function drawRemoteBatch(userId, points, color, tool, size) { if (!points || points.length === 0) return; if (tool === 'spray') { for (let i = 0; i < points.length; i++) { const rp = points[i]; if (rp === null) continue; drawSprayPoint(ctx, denormalizePoint(rp), color); } remoteUsers[userId] = null; return; } let prevPoint = remoteUsers[userId]; for (let i = 0; i < points.length; i++) { const rawP = points[i]; if (rawP === null) { remoteUsers[userId] = null; prevPoint = null; continue; } const currentPoint = denormalizePoint(rawP); if (prevPoint) { const mid = { x: prevPoint.x + (currentPoint.x - prevPoint.x) / 2, y: prevPoint.y + (currentPoint.y - prevPoint.y) / 2 }; drawCurveSegment(ctx, prevPoint, mid, currentPoint, color, tool, size || 4); } else { drawDot(ctx, currentPoint, color, size || 4, tool); } prevPoint = currentPoint; remoteUsers[userId] = currentPoint; } }
+        function redrawCanvas() { if (!ctx) return; const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); const prevByUser = {}; strokeHistory.forEach(s => { if(!s.p || s.p.length === 0) return; const uid = s.id || '_'; if (s.t === 'spray') { for(let i=0;i<s.p.length;i++){ const raw=s.p[i]; if(raw===null) continue; drawSprayPoint(ctx, denormalizePoint(raw), s.c); } prevByUser[uid] = null; return; } let prev = prevByUser[uid] || null; const sw = s.w * view.scale; for(let i=0; i<s.p.length; i++) { const raw = s.p[i]; if(raw === null) { prev = null; continue; } const pt = denormalizePoint(raw); if(prev) { const mid = { x: prev.x + (pt.x - prev.x) / 2, y: prev.y + (pt.y - prev.y) / 2 }; drawCurveSegment(ctx, prev, mid, pt, s.c, s.t, sw); } else { drawDot(ctx, pt, s.c, sw, s.t); } prev = pt; } prevByUser[uid] = prev; }); updateStats(); }
+        // Screen <-> shared WORLD coordinates through the viewport. Everyone shares one world, so a drawing is the
+        // same size/shape for all; each person pans/zooms their own view to find it. No squash, no dead margins.
+        function normalizePoint(p) { if (!p) return null; return { x: parseFloat((p.x / view.scale + view.x).toFixed(1)), y: parseFloat((p.y / view.scale + view.y).toFixed(1)) }; }
+        function denormalizePoint(p) { if (!p) return null; return { x: (p.x - view.x) * view.scale, y: (p.y - view.y) * view.scale }; }
+        function drawCurveSegment(context, start, mid, end, color, tool, size) { const s = Math.min(Math.max(0.3, size || 4), 400); context.beginPath(); if(tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; context.lineWidth = s * 1.5; } else { context.globalCompositeOperation = 'source-over'; context.lineWidth = s; context.strokeStyle = safeColor(color); } context.moveTo(start.x, start.y); context.quadraticCurveTo(start.x, start.y, mid.x, mid.y); context.lineTo(end.x, end.y); context.stroke(); context.closePath(); context.globalCompositeOperation = 'source-over'; }
+        function drawRemoteBatch(userId, points, color, tool, size) { if (!points || points.length === 0) return; const sw = (size || 4) * view.scale; if (tool === 'spray') { for (let i = 0; i < points.length; i++) { const rp = points[i]; if (rp === null) continue; drawSprayPoint(ctx, denormalizePoint(rp), color); } remoteUsers[userId] = null; return; } let prevPoint = remoteUsers[userId]; for (let i = 0; i < points.length; i++) { const rawP = points[i]; if (rawP === null) { remoteUsers[userId] = null; prevPoint = null; continue; } const currentPoint = denormalizePoint(rawP); if (prevPoint) { const mid = { x: prevPoint.x + (currentPoint.x - prevPoint.x) / 2, y: prevPoint.y + (currentPoint.y - prevPoint.y) / 2 }; drawCurveSegment(ctx, prevPoint, mid, currentPoint, color, tool, sw); } else { drawDot(ctx, currentPoint, color, sw, tool); } prevPoint = currentPoint; remoteUsers[userId] = currentPoint; } }
         window.clearBoard = () => { if(confirm('Clear the board for EVERYONE?\n\nThis wipes it for all viewers and cannot be undone.')) { clearCanvasLocally(true); if (isConnected && boardChannel) { const ts = Date.now(); boardChannel.send({ type: 'broadcast', event: 'clear', payload: { ts } }); sb.from('board_events').insert({ kind: 'clear', client: CLIENT_ID, ts, data: {} }).then(({ error }) => { if (error) console.warn('Clear save failed', error.message); }); showToast("Board cleared for everyone"); } else { showToast("Offline: cleared your view only"); } } };
         window.shareBoard = () => { const url = location.href; if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(() => showToast("Link copied!")).catch(() => showToast(url)); } else { showToast(url); } };
-        function clearCanvasLocally(save = true) { if(ctx && canvas) { const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); } strokeHistory = []; remoteUsers = {}; if(save) { localStorage.removeItem('knoetix_board_v2'); } updateStats(); }
+        function clearCanvasLocally(save = true) { if(ctx && canvas) { const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); } strokeHistory = []; remoteUsers = {}; if(save) { localStorage.removeItem('knoetix_board_v3'); } updateStats(); }
         function updateStatus(state) { const dot = document.getElementById('status-dot'); const txt = document.getElementById('status-text'); if(state === true) { dot.classList.replace('bg-red-500', 'bg-emerald-500'); dot.classList.replace('bg-yellow-500', 'bg-emerald-500'); txt.innerText = "Live Sync"; txt.classList.add('text-emerald-400'); } else if (state === 'connecting') { dot.classList.replace('bg-emerald-500', 'bg-yellow-500'); dot.classList.replace('bg-red-500', 'bg-yellow-500'); txt.innerText = "Connecting..."; txt.classList.remove('text-emerald-400'); } else { dot.classList.replace('bg-emerald-500', 'bg-red-500'); dot.classList.replace('bg-yellow-500', 'bg-red-500'); txt.innerText = "Offline"; txt.classList.remove('text-emerald-400'); } }
         function updateStats() { 
             document.getElementById('obj-count').innerText = strokeHistory.length; 
-            const saved = localStorage.getItem('knoetix_board_v2') || '';
+            const saved = localStorage.getItem('knoetix_board_v3') || '';
             const pct = Math.min(100, Math.ceil((saved.length / 5000000) * 100)); 
             document.getElementById('storage-disp').innerText = pct; 
         }
         window.setColor = (c, el) => { myColor = c; const cc = document.getElementById('current-color'); if (cc) cc.style.background = c; if (myTool === 'eraser') setTool('brush'); };
-        window.setTool = (t) => { myTool = t; ['brush','pencil','spray','eraser'].forEach(k => { const b = document.getElementById('btn-' + k); if (b) b.classList.toggle('active', k === t); }); };
+        window.setTool = (t) => { myTool = t; ['brush','pencil','spray','eraser','hand'].forEach(k => { const b = document.getElementById('btn-' + k); if (b) b.classList.toggle('active', k === t); }); if (canvas) canvas.style.cursor = (t === 'hand') ? 'grab' : 'crosshair'; };
         window.setSize = (val, el) => { mySize = parseInt(val); document.querySelectorAll('#paint .sizebtn').forEach(s => s.classList.remove('active')); if (el) el.classList.add('active'); };
         window.updateSize = (val) => { mySize = parseInt(val); };
         (function buildPalette(){ const pal = document.getElementById('palette'); if(!pal) return; const colors = ['#000000','#808080','#800000','#808000','#008000','#008080','#000080','#800080','#808040','#004040','#0080ff','#004080','#8000ff','#804000','#ffffff','#c0c0c0','#ff0000','#ffff00','#00ff00','#00ffff','#0000ff','#ff00ff','#ffff80','#00ff80','#80ffff','#8080ff','#ff0080','#ff8040']; colors.forEach(c => { const b = document.createElement('button'); b.className = 'pal'; b.style.background = c; b.title = c; b.onclick = () => setColor(c); pal.appendChild(b); }); })();
