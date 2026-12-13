@@ -2,6 +2,17 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Knoetix • Real-Time Sync</title>
+<meta name="description" content="A real-time collaborative paint board by Knoetix. Jump in and draw with whoever's online — retro MS Paint style.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://knoetix.github.io/whiteboard/">
+<meta property="og:title" content="Knoetix Whiteboard">
+<meta property="og:description" content="A real-time collaborative paint board. Jump in and draw with whoever's online.">
+<meta property="og:image" content="https://knoetix.github.io/whiteboard/cube-logo.png">
+<meta property="og:image:alt" content="Knoetix cube logo">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Knoetix Whiteboard">
+<meta name="twitter:description" content="A real-time collaborative paint board. Jump in and draw with whoever's online.">
+<meta name="twitter:image" content="https://knoetix.github.io/whiteboard/cube-logo.png">
 <!-- Favicon -->
 <link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22&gt;&lt;rect width=%22100%22 height=%22100%22 rx=%2220%22 fill=%22%23000000%22/&gt;&lt;text x=%2250%22 y=%2250%22 font-family=%22monospace%22 font-weight=%22bold%22 font-size=%2260%22 fill=%22%2322d3ee%22 text-anchor=%22middle%22 dy=%2220%22&gt;K&lt;/text&gt;&lt;/svg&gt;">
 <!-- Scripts -->
@@ -138,6 +149,8 @@ input[type=range]:focus { outline: none; }
 #zoom-1 img, #zoom-2 img {
   touch-action: none;
 }
+/* Hide the floating brand cube on phones (keeps the canvas uncluttered on small screens) */
+@media (max-width: 767px) { #floating-cube { display: none !important; } }
 </style>
 <script>
 tailwind.config = {
@@ -156,7 +169,7 @@ plugins: []
     </div>
 
     <!-- FLOATING CUBE (persistent brand mark) -->
-    <div class="fixed bottom-6 right-6 z-40 pointer-events-none select-none" aria-hidden="true">
+    <div id="floating-cube" class="fixed bottom-6 right-6 z-40 pointer-events-none select-none" aria-hidden="true">
         <div class="relative w-16 h-16" style="perspective: 800px;">
             <div class="w-full h-full relative" style="transform-style: preserve-3d; animation: cube-spin 12s linear infinite;">
                 <div class="absolute inset-0 border border-cyan-400/40 bg-cyan-900/20 rounded-sm shadow-[0_0_15px_rgba(34,211,238,0.2)]" style="transform: translateZ(32px);"></div>
@@ -339,6 +352,8 @@ plugins: []
                     #paint .sizebtn.active{background:#000080;}
                     #paint .sizebtn .bar{width:100%;background:#000;border-radius:3px;}
                     #paint .sizebtn.active .bar{background:#fff;}
+                    #paint .win95btn{font-family:'Tahoma','MS Sans Serif',sans-serif;font-size:11px;color:#000;background:#c0c0c0;padding:4px 2px;cursor:pointer;border:2px solid;border-color:#fff #808080 #808080 #fff;text-align:center;line-height:1;user-select:none;}
+                    #paint .win95btn:active{border-color:#808080 #fff #fff #808080;}
                     #paint .sink{border:2px solid;border-color:#808080 #fff #fff #808080;}
                     #paint .pal{width:15px;height:15px;border:1px solid;border-color:#808080 #dfdfdf #dfdfdf #808080;cursor:pointer;padding:0;display:block;}
                     #paint #canvas-container{cursor:crosshair;}
@@ -372,6 +387,8 @@ plugins: []
                                     <div class="sizebtn" onclick="setSize(14,this)"><div class="bar" style="height:11px;"></div></div>
                                     <div class="sizebtn" onclick="setSize(22,this)"><div class="bar" style="height:16px;"></div></div>
                                 </div>
+                                <div class="win95btn" onclick="shareBoard()" title="Copy link to share">Share</div>
+                                <div class="win95btn" onclick="clearBoard()" title="Clear your view">Clear</div>
                             </div>
                             <!-- Canvas -->
                             <div class="sink flex-grow relative overflow-hidden touch-none" id="canvas-container" style="height:66vh;background:#ffffff;touch-action:none;">
@@ -521,6 +538,9 @@ plugins: []
 
     <script src="https://code.iconify.design/iconify-icon/1.0.7/iconify-icon.min.js"></script>
     <script>
+        // Fixed virtual board so drawings keep their shape across different screen sizes (fit/letterbox mapping).
+        const BOARD_VW = 1440, BOARD_VH = 1024;
+        function boardMap() { const rect = canvas.getBoundingClientRect(); const cw = rect.width, ch = rect.height; const scale = Math.min(cw / BOARD_VW, ch / BOARD_VH) || 0; const bw = BOARD_VW * scale, bh = BOARD_VH * scale; return { scale, ox: (cw - bw) / 2, oy: (ch - bh) / 2, bw, bh, cw, ch }; }
         // ===== SUPABASE CONFIG: paste your project values here (Supabase dashboard > Project Settings > API) =====
         const SUPABASE_URL = "https://ykbiodrxidelyzqflrnm.supabase.co";
         const SUPABASE_ANON_KEY = "sb_publishable_RizvVA1HhepU2aBAgWmJdw_4fP_JBB7"; // publishable (anon) key — safe in a website
@@ -530,15 +550,18 @@ plugins: []
         const canvas = document.getElementById('mesh-canvas'); const ctx = canvas.getContext('2d', { desynchronized: true, alpha: true });
         let isDrawing = false; let lastPoint = null; let myColor = '#000000'; let myTool = 'brush'; let mySize = 4; let localBatch = []; let batchTimer = null; const BATCH_INTERVAL = 30; let sprayTimer = null;
         function sprayScatter(center) { const r = Math.max(4, mySize * 1.6); const n = Math.max(6, Math.round(mySize * 1.2)); const pts = []; for (let i = 0; i < n; i++) { const ang = Math.random() * Math.PI * 2; const rad = Math.sqrt(Math.random()) * r; pts.push({ x: center.x + Math.cos(ang) * rad, y: center.y + Math.sin(ang) * rad }); } return pts; }
-        function drawSprayPoint(context, pt, color) { context.globalCompositeOperation = 'source-over'; context.fillStyle = color; context.beginPath(); context.arc(pt.x, pt.y, 0.8, 0, Math.PI * 2); context.fill(); }
-        function drawDot(context, pt, color, size, tool) { context.beginPath(); if (tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; } else { context.globalCompositeOperation = 'source-over'; context.fillStyle = color; } context.arc(pt.x, pt.y, Math.max(0.5, size / 2), 0, Math.PI * 2); context.fill(); context.globalCompositeOperation = 'source-over'; }
+        function drawSprayPoint(context, pt, color) { context.globalCompositeOperation = 'source-over'; context.fillStyle = safeColor(color); context.beginPath(); context.arc(pt.x, pt.y, 0.8, 0, Math.PI * 2); context.fill(); }
+        function drawDot(context, pt, color, size, tool) { const s = Math.min(Math.max(1, size || 4), 60); context.beginPath(); if (tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; } else { context.globalCompositeOperation = 'source-over'; context.fillStyle = safeColor(color); } context.arc(pt.x, pt.y, Math.max(0.5, s / 2), 0, Math.PI * 2); context.fill(); context.globalCompositeOperation = 'source-over'; }
+        const ALLOWED_TOOLS = { brush: 1, pencil: 1, spray: 1, eraser: 1 };
+        function safeColor(c) { return (typeof c === 'string' && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c)) ? c : '#000000'; }
+        function validStroke(d) { return d && typeof d === 'object' && typeof d.ts === 'number' && typeof d.id === 'string' && d.id.length <= 40 && ALLOWED_TOOLS[d.t] && Array.isArray(d.p) && d.p.length <= 6000; }
         let strokeHistory = []; let remoteUsers = {}; 
         function loadLocal() { try { const saved = localStorage.getItem('knoetix_board_v2'); if(saved) { const parsed = JSON.parse(saved); const now = Date.now(); strokeHistory = parsed.filter(s => (now - s.ts) < AUTO_WIPE_MS); redrawCanvas(); updateStats(); } } catch(e) {} }
         function saveLocal() { try { if(strokeHistory.length > 5000) strokeHistory = strokeHistory.slice(-5000); localStorage.setItem('knoetix_board_v2', JSON.stringify(strokeHistory)); updateStats(); } catch(e) {} }
         function flushBatch() { if (localBatch.length === 0) return; const strokeObj = { id: CLIENT_ID, ts: Date.now(), c: myColor, t: myTool, w: parseInt(mySize), p: localBatch }; localBatch = []; strokeHistory.push(strokeObj); saveLocal(); if (isConnected && boardChannel) { boardChannel.send({ type: 'broadcast', event: 'draw', payload: strokeObj }); sb.from('board_events').insert({ kind: 'draw', client: CLIENT_ID, ts: strokeObj.ts, data: strokeObj }).then(({ error }) => { if (error) console.warn('Save failed', error.message); }); } }
         async function loadBoardHistory() { const since = Date.now() - AUTO_WIPE_MS; const { data: clears } = await sb.from('board_events').select('ts').eq('kind', 'clear').gte('ts', since).order('ts', { ascending: false }).limit(1); const from = (clears && clears.length) ? Math.max(since, clears[0].ts) : since; if (clears && clears.length && strokeHistory.some(s => s.ts <= clears[0].ts)) { strokeHistory = strokeHistory.filter(s => s.ts > clears[0].ts); } const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: true }).limit(5000); if (error) { console.warn('History load failed', error.message); return; } mergeHistory((data || []).map(r => r.data)); redrawCanvas(); }
-        function initMQTT() { if (isConnected) return; loadLocal(); setupCanvas(); if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !window.supabase) { updateStatus(false); showToast("Offline: add Supabase keys to enable live sync"); return; } if (!sb) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); updateStatus('connecting'); boardChannel = sb.channel(BOARD_CHANNEL, { config: { broadcast: { self: false }, presence: { key: CLIENT_ID } } }); boardChannel.on('broadcast', { event: 'draw' }, ({ payload }) => { const d = payload; if (!d || d.id === CLIENT_ID || Date.now() - d.ts > AUTO_WIPE_MS) return; strokeHistory.push(d); saveLocal(); drawRemoteBatch(d.id, d.p, d.c, d.t, d.w); updateStats(); }); boardChannel.on('broadcast', { event: 'clear' }, () => { clearCanvasLocally(true); showToast("Board wiped (Global)"); }); boardChannel.on('presence', { event: 'sync' }, () => { const n = Object.keys(boardChannel.presenceState()).length; const txt = document.getElementById('status-text'); if (isConnected && txt) txt.innerText = `Live Sync \u2022 ${n} online`; }); boardChannel.subscribe(async (status) => { if (status === 'SUBSCRIBED') { isConnected = true; updateStatus(true); boardChannel.track({ at: Date.now() }); showToast("Syncing board..."); await loadBoardHistory(); } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { isConnected = false; updateStatus(false); } }); }
-        function mergeHistory(remoteHist) { const now = Date.now(); const existingKeys = new Set(strokeHistory.map(s => `${s.id}_${s.ts}`)); let added = 0; remoteHist.forEach(s => { if(now - s.ts > AUTO_WIPE_MS) return; const key = `${s.id}_${s.ts}`; if(!existingKeys.has(key)) { strokeHistory.push(s); existingKeys.add(key); added++; } }); if(added > 0) { strokeHistory.sort((a,b) => a.ts - b.ts); saveLocal(); redrawCanvas(); showToast(`Synced ${added} items`); } }
+        function initMQTT() { if (isConnected) return; loadLocal(); setupCanvas(); if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !window.supabase) { updateStatus(false); showToast("Offline: add Supabase keys to enable live sync"); return; } if (!sb) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); updateStatus('connecting'); boardChannel = sb.channel(BOARD_CHANNEL, { config: { broadcast: { self: false }, presence: { key: CLIENT_ID } } }); boardChannel.on('broadcast', { event: 'draw' }, ({ payload }) => { const d = payload; if (!d || d.id === CLIENT_ID || !validStroke(d) || Date.now() - d.ts > AUTO_WIPE_MS) return; strokeHistory.push(d); saveLocal(); drawRemoteBatch(d.id, d.p, safeColor(d.c), d.t, d.w); updateStats(); }); boardChannel.on('broadcast', { event: 'clear' }, () => { clearCanvasLocally(true); showToast("Board wiped"); });boardChannel.on('presence', { event: 'sync' }, () => { const n = Object.keys(boardChannel.presenceState()).length; const txt = document.getElementById('status-text'); if (isConnected && txt) txt.innerText = `Live Sync \u2022 ${n} online`; }); boardChannel.subscribe(async (status) => { if (status === 'SUBSCRIBED') { isConnected = true; updateStatus(true); boardChannel.track({ at: Date.now() }); showToast("Syncing board..."); await loadBoardHistory(); } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { isConnected = false; updateStatus(false); } }); }
+        function mergeHistory(remoteHist) { const now = Date.now(); const existingKeys = new Set(strokeHistory.map(s => `${s.id}_${s.ts}`)); let added = 0; remoteHist.forEach(s => { if(!validStroke(s) || now - s.ts > AUTO_WIPE_MS) return; const key = `${s.id}_${s.ts}`; if(!existingKeys.has(key)) { strokeHistory.push(s); existingKeys.add(key); added++; } }); if(added > 0) { strokeHistory.sort((a,b) => a.ts - b.ts); saveLocal(); redrawCanvas(); showToast(`Synced ${added} items`); } }
         
         // --- STABILIZED CANVAS LOGIC (IOS SAFARI FIX) ---
         function setupCanvas() {
@@ -599,7 +622,11 @@ plugins: []
                     clientX = e.clientX;
                     clientY = e.clientY;
                 }
-                return { x: clientX - rect.left, y: clientY - rect.top };
+                let x = clientX - rect.left, y = clientY - rect.top;
+                const m = boardMap();
+                x = Math.max(m.ox, Math.min(m.ox + m.bw, x));
+                y = Math.max(m.oy, Math.min(m.oy + m.bh, y));
+                return { x, y };
             };
 
             const sprayTick = () => {
@@ -655,12 +682,13 @@ plugins: []
             window.addEventListener('touchcancel', end);
         }
 
-        function redrawCanvas() { if (!ctx) return; const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); const prevByUser = {}; strokeHistory.forEach(s => { if(!s.p || s.p.length === 0) return; const uid = s.id || '_'; if (s.t === 'spray') { for(let i=0;i<s.p.length;i++){ const raw=s.p[i]; if(raw===null) continue; drawSprayPoint(ctx, denormalizePoint(raw), s.c); } prevByUser[uid] = null; return; } let prev = prevByUser[uid] || null; for(let i=0; i<s.p.length; i++) { const raw = s.p[i]; if(raw === null) { prev = null; continue; } const pt = denormalizePoint(raw); if(prev) { const mid = { x: prev.x + (pt.x - prev.x) / 2, y: prev.y + (pt.y - prev.y) / 2 }; drawCurveSegment(ctx, prev, mid, pt, s.c, s.t, s.w); } else { drawDot(ctx, pt, s.c, s.w, s.t); } prev = pt; } prevByUser[uid] = prev; }); updateStats(); }
-        function normalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); if (rect.width === 0 || rect.height === 0) return {x:0, y:0}; return { x: parseFloat((p.x / rect.width).toFixed(4)), y: parseFloat((p.y / rect.height).toFixed(4)) }; }
-        function denormalizePoint(p) { if (!p) return null; const rect = canvas.getBoundingClientRect(); return { x: p.x * rect.width, y: p.y * rect.height }; }
-        function drawCurveSegment(context, start, mid, end, color, tool, size) { context.beginPath(); if(tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; context.lineWidth = size * 1.5; } else { context.globalCompositeOperation = 'source-over'; context.lineWidth = size; context.strokeStyle = color; } context.moveTo(start.x, start.y); context.quadraticCurveTo(start.x, start.y, mid.x, mid.y); context.lineTo(end.x, end.y); context.stroke(); context.closePath(); context.globalCompositeOperation = 'source-over'; }
+        function redrawCanvas() { if (!ctx) return; const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); const m = boardMap(); if (m.bw && (m.ox > 0.5 || m.oy > 0.5)) { ctx.save(); ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#9b9b9b'; ctx.fillRect(0, 0, rect.width, rect.height); ctx.clearRect(m.ox, m.oy, m.bw, m.bh); ctx.strokeStyle = '#5a5a5a'; ctx.lineWidth = 1; ctx.strokeRect(m.ox + 0.5, m.oy + 0.5, m.bw - 1, m.bh - 1); ctx.restore(); } const prevByUser = {}; strokeHistory.forEach(s => { if(!s.p || s.p.length === 0) return; const uid = s.id || '_'; if (s.t === 'spray') { for(let i=0;i<s.p.length;i++){ const raw=s.p[i]; if(raw===null) continue; drawSprayPoint(ctx, denormalizePoint(raw), s.c); } prevByUser[uid] = null; return; } let prev = prevByUser[uid] || null; for(let i=0; i<s.p.length; i++) { const raw = s.p[i]; if(raw === null) { prev = null; continue; } const pt = denormalizePoint(raw); if(prev) { const mid = { x: prev.x + (pt.x - prev.x) / 2, y: prev.y + (pt.y - prev.y) / 2 }; drawCurveSegment(ctx, prev, mid, pt, s.c, s.t, s.w); } else { drawDot(ctx, pt, s.c, s.w, s.t); } prev = pt; } prevByUser[uid] = prev; }); updateStats(); }
+        function normalizePoint(p) { if (!p) return null; const m = boardMap(); if (!m.bw || !m.bh) return {x:0, y:0}; let nx = (p.x - m.ox) / m.bw, ny = (p.y - m.oy) / m.bh; nx = Math.max(0, Math.min(1, nx)); ny = Math.max(0, Math.min(1, ny)); return { x: parseFloat(nx.toFixed(4)), y: parseFloat(ny.toFixed(4)) }; }
+        function denormalizePoint(p) { if (!p) return null; const m = boardMap(); return { x: m.ox + p.x * m.bw, y: m.oy + p.y * m.bh }; }
+        function drawCurveSegment(context, start, mid, end, color, tool, size) { const s = Math.min(Math.max(1, size || 4), 60); context.beginPath(); if(tool === 'eraser') { context.globalCompositeOperation = 'destination-out'; context.lineWidth = s * 1.5; } else { context.globalCompositeOperation = 'source-over'; context.lineWidth = s; context.strokeStyle = safeColor(color); } context.moveTo(start.x, start.y); context.quadraticCurveTo(start.x, start.y, mid.x, mid.y); context.lineTo(end.x, end.y); context.stroke(); context.closePath(); context.globalCompositeOperation = 'source-over'; }
         function drawRemoteBatch(userId, points, color, tool, size) { if (!points || points.length === 0) return; if (tool === 'spray') { for (let i = 0; i < points.length; i++) { const rp = points[i]; if (rp === null) continue; drawSprayPoint(ctx, denormalizePoint(rp), color); } remoteUsers[userId] = null; return; } let prevPoint = remoteUsers[userId]; for (let i = 0; i < points.length; i++) { const rawP = points[i]; if (rawP === null) { remoteUsers[userId] = null; prevPoint = null; continue; } const currentPoint = denormalizePoint(rawP); if (prevPoint) { const mid = { x: prevPoint.x + (currentPoint.x - prevPoint.x) / 2, y: prevPoint.y + (currentPoint.y - prevPoint.y) / 2 }; drawCurveSegment(ctx, prevPoint, mid, currentPoint, color, tool, size || 4); } else { drawDot(ctx, currentPoint, color, size || 4, tool); } prevPoint = currentPoint; remoteUsers[userId] = currentPoint; } }
-        window.broadcastClear = () => { if(confirm('Clear board for everyone?')) { clearCanvasLocally(true); if (isConnected && boardChannel) { const ts = Date.now(); boardChannel.send({ type: 'broadcast', event: 'clear', payload: { ts } }); sb.from('board_events').insert({ kind: 'clear', client: CLIENT_ID, ts, data: {} }).then(({ error }) => { if (error) console.warn('Clear save failed', error.message); }); showToast("Global board cleared"); } else { showToast("Offline: Local clear only"); } } };
+        window.clearBoard = () => { if(confirm('Clear the board for EVERYONE?\n\nThis wipes it for all viewers and cannot be undone.')) { clearCanvasLocally(true); if (isConnected && boardChannel) { const ts = Date.now(); boardChannel.send({ type: 'broadcast', event: 'clear', payload: { ts } }); sb.from('board_events').insert({ kind: 'clear', client: CLIENT_ID, ts, data: {} }).then(({ error }) => { if (error) console.warn('Clear save failed', error.message); }); showToast("Board cleared for everyone"); } else { showToast("Offline: cleared your view only"); } } };
+        window.shareBoard = () => { const url = location.href; if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(() => showToast("Link copied!")).catch(() => showToast(url)); } else { showToast(url); } };
         function clearCanvasLocally(save = true) { if(ctx && canvas) { const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); } strokeHistory = []; remoteUsers = {}; if(save) { localStorage.removeItem('knoetix_board_v2'); } updateStats(); }
         function updateStatus(state) { const dot = document.getElementById('status-dot'); const txt = document.getElementById('status-text'); if(state === true) { dot.classList.replace('bg-red-500', 'bg-emerald-500'); dot.classList.replace('bg-yellow-500', 'bg-emerald-500'); txt.innerText = "Live Sync"; txt.classList.add('text-emerald-400'); } else if (state === 'connecting') { dot.classList.replace('bg-emerald-500', 'bg-yellow-500'); dot.classList.replace('bg-red-500', 'bg-yellow-500'); txt.innerText = "Connecting..."; txt.classList.remove('text-emerald-400'); } else { dot.classList.replace('bg-emerald-500', 'bg-red-500'); dot.classList.replace('bg-yellow-500', 'bg-red-500'); txt.innerText = "Offline"; txt.classList.remove('text-emerald-400'); } }
         function updateStats() { 
