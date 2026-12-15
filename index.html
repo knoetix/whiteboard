@@ -198,7 +198,7 @@ plugins: []
         
         <!-- Navigation -->
         <!-- Added Liquid Canvas Background -->
-        <header class="sticky top-0 w-full z-50 border-x-0 border-t-0 border-b border-white/5 bg-[#0a0a0a]/30 backdrop-blur-md overflow-hidden relative">
+        <header class="w-full z-50 border-x-0 border-t-0 border-b border-white/5 bg-[#0a0a0a]/30 backdrop-blur-md overflow-hidden relative">
             <canvas id="header-canvas" class="liquid-canvas"></canvas>
             <div class="flex h-14 max-w-6xl mx-auto px-6 items-center justify-between relative z-10">
                 <div class="flex-shrink-0 cursor-pointer" onclick="navigate('paint')">
@@ -957,8 +957,17 @@ plugins: []
     // Land directly on the whiteboard and start the live board.
     window.addEventListener('load', function () {
         try { if (typeof navigate === 'function') navigate('paint'); } catch (e) {}
-        // On touch devices (phones/tablets), start maximized so the whole screen is the board (no banner clipping).
-        try { if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && typeof wbMaximize === 'function') { wbMaximize(); } } catch (e) {}
+        // On touch devices (phones/tablets) or when launched as an installed app, start maximized so the whole
+        // screen is the board (no banner). Robust detection across browsers.
+        try {
+            const mm = window.matchMedia;
+            const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) ||
+                (mm && (mm('(pointer: coarse)').matches || mm('(max-width: 1024px)').matches));
+            const isApp = mm && (mm('(display-mode: standalone)').matches || mm('(display-mode: fullscreen)').matches) || navigator.standalone === true;
+            if ((isTouch || isApp) && typeof wbMaximize === 'function' && !document.body.classList.contains('wb-maximized')) {
+                wbMaximize();
+            }
+        } catch (e) {}
     });
 </script>
 </body></html>
