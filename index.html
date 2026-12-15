@@ -13,6 +13,14 @@
 <meta name="twitter:title" content="Knoetix Whiteboard">
 <meta name="twitter:description" content="A real-time collaborative paint board. Jump in and draw with whoever's online.">
 <meta name="twitter:image" content="https://knoetix.github.io/whiteboard/cube-logo.png">
+<!-- PWA / Add to Home Screen (true fullscreen app on iOS + Android) -->
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0a0a0a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Knoetix">
 <!-- Favicon -->
 <link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22&gt;&lt;rect width=%22100%22 height=%22100%22 rx=%2220%22 fill=%22%23000000%22/&gt;&lt;text x=%2250%22 y=%2250%22 font-family=%22monospace%22 font-weight=%22bold%22 font-size=%2260%22 fill=%22%2322d3ee%22 text-anchor=%22middle%22 dy=%2220%22&gt;K&lt;/text&gt;&lt;/svg&gt;">
 <!-- Scripts -->
@@ -748,9 +756,11 @@ plugins: []
         window.shareBoard = () => { const url = location.href; if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(() => showToast("Link copied!")).catch(() => showToast(url)); } else { showToast(url); } };
         // --- Paint window chrome (minimize / maximize / close) ---
         function wbNudgeResize() { requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (_) {} }); }
-        window.wbMaximize = (e) => { if (e) e.stopPropagation(); const w = document.querySelector('#paint .pwin'); if (!w) return; const max = w.classList.toggle('maximized'); w.classList.remove('shaded'); document.body.classList.toggle('wb-maximized', max); wbNudgeResize(); };
+        function wbEnterFS() { const d = document.documentElement; const fn = d.requestFullscreen || d.webkitRequestFullscreen; if (fn) { try { const p = fn.call(d); if (p && p.catch) p.catch(() => {}); } catch (_) {} } }
+        function wbExitFS() { if (document.fullscreenElement || document.webkitFullscreenElement) { const fn = document.exitFullscreen || document.webkitExitFullscreen; if (fn) { try { fn.call(document); } catch (_) {} } } }
+        window.wbMaximize = (e) => { if (e) e.stopPropagation(); const w = document.querySelector('#paint .pwin'); if (!w) return; const max = w.classList.toggle('maximized'); w.classList.remove('shaded'); document.body.classList.toggle('wb-maximized', max); if (max) wbEnterFS(); else wbExitFS(); wbNudgeResize(); };
         window.wbMinimize = (e) => { if (e) e.stopPropagation(); const w = document.querySelector('#paint .pwin'); if (w) w.classList.toggle('shaded'); };
-        window.wbClose = (e) => { if (e) e.stopPropagation(); const w = document.querySelector('#paint .pwin'); if (!w) return; w.classList.remove('maximized', 'shaded'); document.body.classList.remove('wb-maximized'); w.style.display = 'none'; const r = document.getElementById('wb-reopen'); if (r) r.style.display = 'flex'; };
+        window.wbClose = (e) => { if (e) e.stopPropagation(); const w = document.querySelector('#paint .pwin'); if (!w) return; wbExitFS(); w.classList.remove('maximized', 'shaded'); document.body.classList.remove('wb-maximized'); w.style.display = 'none'; const r = document.getElementById('wb-reopen'); if (r) r.style.display = 'flex'; };
         window.wbOpen = () => { const w = document.querySelector('#paint .pwin'); if (!w) return; w.style.display = ''; const r = document.getElementById('wb-reopen'); if (r) r.style.display = 'none'; wbNudgeResize(); };
         function clearCanvasLocally(save = true) { if(ctx && canvas) { const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); } strokeHistory = []; remoteUsers = {}; if(save) { localStorage.removeItem('knoetix_board_v3'); } updateStats(); }
         function updateStatus(state) { const dot = document.getElementById('status-dot'); const txt = document.getElementById('status-text'); if(state === true) { dot.classList.replace('bg-red-500', 'bg-emerald-500'); dot.classList.replace('bg-yellow-500', 'bg-emerald-500'); txt.innerText = "Live Sync"; txt.classList.add('text-emerald-400'); } else if (state === 'connecting') { dot.classList.replace('bg-emerald-500', 'bg-yellow-500'); dot.classList.replace('bg-red-500', 'bg-yellow-500'); txt.innerText = "Connecting..."; txt.classList.remove('text-emerald-400'); } else { dot.classList.replace('bg-emerald-500', 'bg-red-500'); dot.classList.replace('bg-yellow-500', 'bg-red-500'); txt.innerText = "Offline"; txt.classList.remove('text-emerald-400'); } }
