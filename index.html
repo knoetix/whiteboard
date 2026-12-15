@@ -766,10 +766,23 @@ plugins: []
             window.addEventListener('pointerup', end);
             window.addEventListener('pointercancel', end);
             window.addEventListener('lostpointercapture', end);
-            // Hovering pen (no button held) must never paint — covers pens that emit only pointer moves.
-            window.addEventListener('pointermove', (e) => { if (isDrawing && e.buttons === 0 && e.pointerType !== 'touch') end(); });
+            // Lifted pen/hover must never paint. A lifted stylus reports pressure 0 even when a buggy
+            // driver keeps reporting the button as held, so pressure is the signal that can't be faked.
+            window.addEventListener('pointermove', (e) => {
+                if (!isDrawing || e.pointerType === 'touch') return;
+                if (e.buttons === 0) { end(); return; }
+                if ((e.pointerType === 'pen' || e.pointerType === 'mouse') && e.pressure === 0) { end(); return; }
+            });
             // Pressing any control outside the canvas (Undo, color, size...) ends a stray/stuck stroke first.
             document.addEventListener('pointerdown', (e) => { if (isDrawing && e.target !== canvas) end(); }, true);
+
+            // --- Silent diagnostic ring buffer (read via window.__penlog) — captures the real tablet event stream ---
+            window.__penlog = [];
+            const plog = (tag, e) => { try { window.__penlog.push({ tag, type: e.type, pt: e.pointerType || '', btns: e.buttons, btn: e.button, pr: (typeof e.pressure === 'number' ? +e.pressure.toFixed(3) : null), x: Math.round(e.clientX || 0), y: Math.round(e.clientY || 0), drawing: isDrawing, ms: Date.now() }); if (window.__penlog.length > 600) window.__penlog.shift(); } catch (_) {} };
+            ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => window.addEventListener(t, (e) => plog('EVT', e), true));
+            let __mvN = 0;
+            window.addEventListener('pointermove', (e) => { if ((__mvN++ % 4) === 0) plog('pmove', e); }, true);
+            window.addEventListener('mousemove', (e) => { if ((__mvN % 4) === 0) plog('mmove', e); }, true);
             canvas.addEventListener('wheel', (e) => { e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
             canvas.addEventListener('touchstart', touchStart, { passive: false });
             window.addEventListener('touchmove', touchMove, { passive: false });
