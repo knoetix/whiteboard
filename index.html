@@ -754,6 +754,14 @@ plugins: []
             window.addEventListener('mouseup', end);
             window.addEventListener('blur', end);
             document.addEventListener('mouseleave', end);
+            // Pointer events fire reliably for Wacom/stylus even when the legacy mouseup is dropped on pen lift.
+            window.addEventListener('pointerup', end);
+            window.addEventListener('pointercancel', end);
+            window.addEventListener('lostpointercapture', end);
+            // Hovering pen (no button held) must never paint — covers pens that emit only pointer moves.
+            window.addEventListener('pointermove', (e) => { if (isDrawing && e.buttons === 0 && e.pointerType !== 'touch') end(); });
+            // Pressing any control outside the canvas (Undo, color, size...) ends a stray/stuck stroke first.
+            document.addEventListener('pointerdown', (e) => { if (isDrawing && e.target !== canvas) end(); }, true);
             canvas.addEventListener('wheel', (e) => { e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
             canvas.addEventListener('touchstart', touchStart, { passive: false });
             window.addEventListener('touchmove', touchMove, { passive: false });
