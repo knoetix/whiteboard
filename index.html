@@ -706,6 +706,9 @@ plugins: []
             const move = (e) => {
                 if (isPanning) { if (e.cancelable) e.preventDefault(); const p = getPos(e); panBy(p.x - panLast.x, p.y - panLast.y); panLast = p; return; }
                 if (!isDrawing) return;
+                // Missed pen-up guard: if a mouse/pen move arrives with no button held, the "up" was dropped
+                // (common with Wacom pens) — finish the stroke instead of painting phantom lines to the toolbar.
+                if (e.type === 'mousemove' && e.buttons === 0) { cancelDraw(); return; }
                 if (e.touches && e.touches.length > 1) { cancelDraw(); return; }
                 if (e.cancelable) e.preventDefault();
                 const currentPoint = getPos(e);
@@ -749,6 +752,8 @@ plugins: []
             canvas.addEventListener('mousedown', start);
             window.addEventListener('mousemove', move);
             window.addEventListener('mouseup', end);
+            window.addEventListener('blur', end);
+            document.addEventListener('mouseleave', end);
             canvas.addEventListener('wheel', (e) => { e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 0.89); }, { passive: false });
             canvas.addEventListener('touchstart', touchStart, { passive: false });
             window.addEventListener('touchmove', touchMove, { passive: false });
