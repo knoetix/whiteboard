@@ -341,7 +341,8 @@ plugins: []
                 <style>
                     #paint .pwin{background:#c0c0c0;border:3px solid;border-color:#dfdfdf #000 #000 #dfdfdf;box-shadow:inset 1px 1px 0 #fff, inset -1px -1px 0 #808080;}
                     #paint .tbar{background:linear-gradient(90deg,#000080,#1084d0);color:#fff;font-weight:bold;font-size:12px;display:flex;align-items:center;justify-content:space-between;padding:2px 2px 2px 4px;}
-                    #paint .tbtn{width:16px;height:14px;background:#c0c0c0;border:1px solid;border-color:#fff #000 #000 #fff;color:#000;font-size:9px;line-height:1;display:flex;align-items:center;justify-content:center;font-weight:bold;cursor:default;}
+                    #paint .tbtn{width:21px;height:17px;background:#c0c0c0;border:1px solid;border-color:#fff #000 #000 #fff;color:#000;font-size:10px;line-height:1;display:flex;align-items:center;justify-content:center;font-weight:bold;cursor:pointer;}
+                    #paint .tbtn:active{border-color:#000 #fff #fff #000;}
                     #paint .mbar{display:flex;gap:1px;padding:1px 2px;font-size:11px;color:#000;}
                     #paint .mbar span{padding:1px 6px;cursor:default;}
                     #paint .mbar span:hover{background:#000080;color:#fff;}
@@ -357,20 +358,28 @@ plugins: []
                     #paint .sink{border:2px solid;border-color:#808080 #fff #fff #808080;}
                     #paint .pal{width:15px;height:15px;border:1px solid;border-color:#808080 #dfdfdf #dfdfdf #808080;cursor:pointer;padding:0;display:block;}
                     #paint #canvas-container{cursor:crosshair;}
+                    /* Maximize: window fills the whole screen (the whole phone becomes the board) */
+                    #paint .pwin.maximized{position:fixed;inset:0;max-width:none;width:100vw;height:100vh;height:100dvh;z-index:9999;margin:0;}
+                    #paint .pwin.maximized .wb-body{flex:1 1 auto;min-height:0;}
+                    #paint .pwin.maximized #canvas-container{height:auto !important;align-self:stretch;}
+                    body.wb-maximized{overflow:hidden;}
+                    body.wb-maximized #commerce-root>header,body.wb-maximized #floating-cube{display:none !important;}
+                    /* Minimize (shade to title bar) */
+                    #paint .pwin.shaded .mbar,#paint .pwin.shaded .wb-body,#paint .pwin.shaded .wb-pal,#paint .pwin.shaded .wb-status{display:none !important;}
                 </style>
                 <div class="mx-auto w-full" style="max-width:1240px;font-family:Tahoma,'MS Sans Serif',Geneva,sans-serif;">
                     <div class="pwin flex flex-col">
                         <!-- Title bar -->
-                        <div class="tbar">
-                            <div class="flex items-center gap-1.5"><span style="font-size:12px;">🎨</span><span>untitled - Paint</span></div>
+                        <div class="tbar" ondblclick="wbMaximize(event)">
+                            <div class="flex items-center gap-1.5" style="cursor:pointer;" onclick="document.querySelector('#paint .pwin').classList.remove('shaded')"><span style="font-size:12px;">🎨</span><span>untitled - Paint</span></div>
                             <div class="flex items-center gap-[2px]">
-                                <div class="tbtn">_</div><div class="tbtn">☐</div><div class="tbtn">✕</div>
+                                <div class="tbtn" title="Minimize" onclick="wbMinimize(event)">_</div><div class="tbtn" title="Maximize / Restore" onclick="wbMaximize(event)">☐</div><div class="tbtn" title="Close" onclick="wbClose(event)">✕</div>
                             </div>
                         </div>
                         <!-- Menu bar -->
                         <div class="mbar"><span><u>F</u>ile</span><span><u>E</u>dit</span><span><u>V</u>iew</span><span><u>I</u>mage</span><span><u>O</u>ptions</span><span><u>H</u>elp</span></div>
                         <!-- Body: toolbox + canvas -->
-                        <div class="flex gap-1 px-1 pb-1" style="align-items:stretch;">
+                        <div class="wb-body flex gap-1 px-1 pb-1" style="align-items:stretch;">
                             <!-- Toolbox -->
                             <div class="flex flex-col gap-2" style="width:72px;flex-shrink:0;">
                                 <div class="grid grid-cols-2 gap-[3px] p-[3px] sink" style="background:#c0c0c0;">
@@ -402,20 +411,24 @@ plugins: []
                             </div>
                         </div>
                         <!-- Palette + current color -->
-                        <div class="flex items-center gap-2 px-1 pb-1" style="color:#000;">
+                        <div class="wb-pal flex items-center gap-2 px-1 pb-1" style="color:#000;">
                             <div class="sink flex items-center justify-center" style="width:46px;height:38px;background:#c0c0c0;flex-shrink:0;">
                                 <div id="current-color" style="width:22px;height:22px;background:#000000;border:1px solid;border-color:#808080 #fff #fff #808080;"></div>
                             </div>
                             <div class="grid grid-rows-2 grid-flow-col gap-[2px] p-[2px] sink" style="background:#c0c0c0;" id="palette"></div>
                         </div>
                         <!-- Status bar -->
-                        <div class="flex items-stretch gap-1 px-1 pb-1" style="font-size:10px;color:#000;">
+                        <div class="wb-status flex items-stretch gap-1 px-1 pb-1" style="font-size:10px;color:#000;">
                             <div class="sink px-2 py-[2px] flex items-center gap-1.5" style="background:#c0c0c0;flex-grow:1;">
                                 <span class="w-2 h-2 rounded-full inline-block" style="background:#c00;" id="status-dot"></span>
                                 <span id="status-text">Disconnected</span>
                             </div>
                             <div class="sink px-2 py-[2px]" style="background:#c0c0c0;">Items: <span id="obj-count">0</span> <span class="hidden">|<span id="storage-disp">0</span></span></div>
                         </div>
+                    </div>
+                    <!-- Reopen launcher (shown after Close) -->
+                    <div id="wb-reopen" style="display:none;align-items:center;justify-content:center;padding:60px 20px;">
+                        <button class="win95btn" onclick="wbOpen()" style="font-size:14px;padding:12px 24px;cursor:pointer;">🎨 Open Paint</button>
                     </div>
                 </div>
             </section>
@@ -733,6 +746,12 @@ plugins: []
         function drawRemoteBatch(userId, points, color, tool, size) { if (!points || points.length === 0) return; const sw = (size || 4) * view.scale; if (tool === 'spray') { for (let i = 0; i < points.length; i++) { const rp = points[i]; if (rp === null) continue; drawSprayPoint(ctx, denormalizePoint(rp), color); } remoteUsers[userId] = null; return; } let prevPoint = remoteUsers[userId]; for (let i = 0; i < points.length; i++) { const rawP = points[i]; if (rawP === null) { remoteUsers[userId] = null; prevPoint = null; continue; } const currentPoint = denormalizePoint(rawP); if (prevPoint) { const mid = { x: prevPoint.x + (currentPoint.x - prevPoint.x) / 2, y: prevPoint.y + (currentPoint.y - prevPoint.y) / 2 }; drawCurveSegment(ctx, prevPoint, mid, currentPoint, color, tool, sw); } else { drawDot(ctx, currentPoint, color, sw, tool); } prevPoint = currentPoint; remoteUsers[userId] = currentPoint; } }
         window.clearBoard = () => { if(confirm('Clear the board for EVERYONE?\n\nThis wipes it for all viewers and cannot be undone.')) { clearCanvasLocally(true); if (isConnected && boardChannel) { const ts = Date.now(); boardChannel.send({ type: 'broadcast', event: 'clear', payload: { ts } }); sb.from('board_events').insert({ kind: 'clear', client: CLIENT_ID, ts, data: {} }).then(({ error }) => { if (error) console.warn('Clear save failed', error.message); }); showToast("Board cleared for everyone"); } else { showToast("Offline: cleared your view only"); } } };
         window.shareBoard = () => { const url = location.href; if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(() => showToast("Link copied!")).catch(() => showToast(url)); } else { showToast(url); } };
+        // --- Paint window chrome (minimize / maximize / close) ---
+        function wbNudgeResize() { requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (_) {} }); }
+        window.wbMaximize = (e) => { if (e) e.stopPropagation(); const w = document.querySelector('#paint .pwin'); if (!w) return; const max = w.classList.toggle('maximized'); w.classList.remove('shaded'); document.body.classList.toggle('wb-maximized', max); wbNudgeResize(); };
+        window.wbMinimize = (e) => { if (e) e.stopPropagation(); const w = document.querySelector('#paint .pwin'); if (w) w.classList.toggle('shaded'); };
+        window.wbClose = (e) => { if (e) e.stopPropagation(); const w = document.querySelector('#paint .pwin'); if (!w) return; w.classList.remove('maximized', 'shaded'); document.body.classList.remove('wb-maximized'); w.style.display = 'none'; const r = document.getElementById('wb-reopen'); if (r) r.style.display = 'flex'; };
+        window.wbOpen = () => { const w = document.querySelector('#paint .pwin'); if (!w) return; w.style.display = ''; const r = document.getElementById('wb-reopen'); if (r) r.style.display = 'none'; wbNudgeResize(); };
         function clearCanvasLocally(save = true) { if(ctx && canvas) { const rect = canvas.getBoundingClientRect(); ctx.clearRect(0, 0, rect.width, rect.height); } strokeHistory = []; remoteUsers = {}; if(save) { localStorage.removeItem('knoetix_board_v3'); } updateStats(); }
         function updateStatus(state) { const dot = document.getElementById('status-dot'); const txt = document.getElementById('status-text'); if(state === true) { dot.classList.replace('bg-red-500', 'bg-emerald-500'); dot.classList.replace('bg-yellow-500', 'bg-emerald-500'); txt.innerText = "Live Sync"; txt.classList.add('text-emerald-400'); } else if (state === 'connecting') { dot.classList.replace('bg-emerald-500', 'bg-yellow-500'); dot.classList.replace('bg-red-500', 'bg-yellow-500'); txt.innerText = "Connecting..."; txt.classList.remove('text-emerald-400'); } else { dot.classList.replace('bg-emerald-500', 'bg-red-500'); dot.classList.replace('bg-yellow-500', 'bg-red-500'); txt.innerText = "Offline"; txt.classList.remove('text-emerald-400'); } }
         function updateStats() { 
@@ -928,6 +947,8 @@ plugins: []
     // Land directly on the whiteboard and start the live board.
     window.addEventListener('load', function () {
         try { if (typeof navigate === 'function') navigate('paint'); } catch (e) {}
+        // On touch devices (phones/tablets), start maximized so the whole screen is the board (no banner clipping).
+        try { if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && typeof wbMaximize === 'function') { wbMaximize(); } } catch (e) {}
     });
 </script>
 </body></html>
