@@ -712,6 +712,14 @@ plugins: []
                 if (e.touches && e.touches.length > 1) { cancelDraw(); return; }
                 if (e.cancelable) e.preventDefault();
                 const currentPoint = getPos(e);
+                // Teleport guard: a continuously-drawn stroke never jumps far between two move events.
+                // A big jump means the pen was lifted (Wacom often keeps reporting the button as held, so
+                // the buttons check above misses) and moved elsewhere — end the stroke, don't draw a straight
+                // connector line across the board.
+                if (lastPoint) {
+                    const jump = Math.hypot(currentPoint.x - lastPoint.x, currentPoint.y - lastPoint.y);
+                    if (jump > 250) { cancelDraw(); return; }
+                }
                 if (myTool === 'spray') { lastPoint = currentPoint; return; }
                 const midPoint = { x: lastPoint.x + (currentPoint.x - lastPoint.x) / 2, y: lastPoint.y + (currentPoint.y - lastPoint.y) / 2 };
                 drawCurveSegment(ctx, lastPoint, midPoint, currentPoint, myColor, myTool, mySize);
