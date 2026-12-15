@@ -404,6 +404,10 @@ plugins: []
                                     <div class="sizebtn" onclick="setSize(22,this)"><div class="bar" style="height:16px;"></div></div>
                                 </div>
                                 <div class="flex gap-[3px]">
+                                    <div class="win95btn flex-1" onclick="undoStroke()" title="Undo (Ctrl/Cmd+Z)" style="padding-left:0;padding-right:0;font-size:10px;">Undo</div>
+                                    <div class="win95btn flex-1" onclick="redoStroke()" title="Redo (Ctrl/Cmd+Shift+Z)" style="padding-left:0;padding-right:0;font-size:10px;">Redo</div>
+                                </div>
+                                <div class="flex gap-[3px]">
                                     <div class="win95btn flex-1" onclick="zoomOut()" title="Zoom out" style="padding-left:0;padding-right:0;">&#8722;</div>
                                     <div class="win95btn flex-1" onclick="resetView()" title="Reset view" style="padding-left:0;padding-right:0;font-size:9px;">FIT</div>
                                     <div class="win95btn flex-1" onclick="zoomIn()" title="Zoom in" style="padding-left:0;padding-right:0;">+</div>
@@ -571,6 +575,7 @@ plugins: []
         const canvas = document.getElementById('mesh-canvas'); const ctx = canvas.getContext('2d', { desynchronized: true, alpha: true });
         let isDrawing = false; let lastPoint = null; let myColor = '#000000'; let myTool = 'brush'; let mySize = 4; let localBatch = []; let batchTimer = null; const BATCH_INTERVAL = 30; let sprayTimer = null;
         let currentStroke = null; const DB_CHUNK = 1200; // live sync stays per-batch; DB saves once per finished stroke (chunked for big ones)
+        let undoStack = []; let redoStack = []; let strokeSeq = 0; // undo/redo (own strokes only); each stroke carries a unique sid
         // Shared infinite canvas: strokes are stored in WORLD coordinates; each client has its own viewport (pan + zoom).
         let view = { x: 0, y: 0, scale: 1 }; let viewReady = false; let isPanning = false; let panLast = null; let gesture = null; let renderRaf = null;
         const WREF = 1200, MIN_SCALE = 0.15, MAX_SCALE = 6;
@@ -592,10 +597,10 @@ plugins: []
         // Keep the full board in memory; only cache the most recent 3000 to localStorage (browser quota is small, ~5MB).
         function saveLocal() { try { const cache = strokeHistory.length > 3000 ? strokeHistory.slice(-3000) : strokeHistory; localStorage.setItem('knoetix_board_v3', JSON.stringify(cache)); } catch(e) {} updateStats(); }
         // Live sync only: broadcast the in-progress batch to other viewers. No DB write here (that happens once per finished stroke).
-        function flushBatch() { if (localBatch.length === 0) return; const worldW = currentStroke ? currentStroke.w : Math.max(0.3, Math.min(300, mySize / view.scale)); const seg = { id: CLIENT_ID, ts: Date.now(), c: myColor, t: myTool, w: worldW, p: localBatch }; localBatch = []; if (isConnected && boardChannel) { boardChannel.send({ type: 'broadcast', event: 'draw', payload: seg }); } }
+        function flushBatch() { if (localBatch.length === 0) return; const worldW = currentStroke ? currentStroke.w : Math.max(0.3, Math.min(300, mySize / view.scale)); const seg = { id: CLIENT_ID, sid: currentStroke ? currentStroke.sid : null, ts: Date.now(), c: myColor, t: myTool, w: worldW, p: localBatch }; localBatch = []; if (isConnected && boardChannel) { boardChannel.send({ type: 'broadcast', event: 'draw', payload: seg }); } }
         // Save a finished stroke to the DB as one row (chunked if very long), and to local history/cache once.
-        function persistStroke(s) { if (!s || !s.p || !s.p.length) return; strokeHistory.push(s); saveLocal(); updateStats(); if (!(isConnected && boardChannel)) return; for (let i = 0; i < s.p.length; i += DB_CHUNK) { const chunk = s.p.slice(i, i + DB_CHUNK); const row = { id: s.id, ts: s.ts + Math.floor(i / DB_CHUNK), c: s.c, t: s.t, w: s.w, p: chunk }; sb.from('board_events').insert({ kind: 'draw', client: CLIENT_ID, ts: row.ts, data: row }).then(({ error }) => { if (error) console.warn('Save failed', error.message); }); } }
-        async function loadBoardHistory() { const since = Date.now() - AUTO_WIPE_MS; const { data: clears } = await sb.from('board_events').select('ts').eq('kind', 'clear').gte('ts', since).order('ts', { ascending: false }).limit(1); const from = (clears && clears.length) ? Math.max(since, clears[0].ts) : since; if (clears && clears.length && strokeHistory.some(s => s.ts <= clears[0].ts)) { strokeHistory = strokeHistory.filter(s => s.ts > clears[0].ts); } const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: true }).limit(20000); if (error) { console.warn('History load failed', error.message); return; } mergeHistory((data || []).map(r => r.data)); redrawCanvas(); }
+        function persistStroke(s) { if (!s || !s.p || !s.p.length) return; strokeHistory.push(s); saveLocal(); updateStats(); if (!(isConnected && boardChannel)) return; for (let i = 0; i < s.p.length; i += DB_CHUNK) { const chunk = s.p.slice(i, i + DB_CHUNK); const row = { id: s.id, sid: s.sid, ts: s.ts + Math.floor(i / DB_CHUNK), c: s.c, t: s.t, w: s.w, p: chunk }; sb.from('board_events').insert({ kind: 'draw', client: CLIENT_ID, ts: row.ts, data: row }).then(({ error }) => { if (error) console.warn('Save failed', error.message); }); } }
+        async function loadBoardHistory() { const since = Date.now() - AUTO_WIPE_MS; const { data: clears } = await sb.from('board_events').select('ts').eq('kind', 'clear').gte('ts', since).order('ts', { ascending: false }).limit(1); const from = (clears && clears.length) ? Math.max(since, clears[0].ts) : since; if (clears && clears.length && strokeHistory.some(s => s.ts <= clears[0].ts)) { strokeHistory = strokeHistory.filter(s => s.ts > clears[0].ts); } const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: true }).limit(20000); if (error) { console.warn('History load failed', error.message); return; } const rows = (data || []).map(r => r.data); const removedSids = new Set(); rows.forEach(d => { if (d && d._rm && d.sid) removedSids.add(d.sid); }); const draws = rows.filter(d => d && !d._rm && !(d.sid && removedSids.has(d.sid))); mergeHistory(draws); redrawCanvas(); }
         async function logVisitor() {
             try {
                 if (!sb || sessionStorage.getItem('knoetix_logged')) return;
@@ -606,7 +611,7 @@ plugins: []
                 sessionStorage.setItem('knoetix_logged', '1');
             } catch (e) { /* logging is best-effort; never block the board */ }
         }
-        function initMQTT() { if (isConnected) return; loadLocal(); setupCanvas(); if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !window.supabase) { updateStatus(false); showToast("Offline: add Supabase keys to enable live sync"); return; } if (!sb) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); logVisitor(); updateStatus('connecting'); boardChannel = sb.channel(BOARD_CHANNEL, { config: { broadcast: { self: false }, presence: { key: CLIENT_ID } } }); boardChannel.on('broadcast', { event: 'draw' }, ({ payload }) => { const d = payload; if (!d || d.id === CLIENT_ID || !validStroke(d) || Date.now() - d.ts > AUTO_WIPE_MS) return; strokeHistory.push(d); saveLocal(); drawRemoteBatch(d.id, d.p, safeColor(d.c), d.t, d.w); updateStats(); }); boardChannel.on('broadcast', { event: 'clear' }, () => { clearCanvasLocally(true); showToast("Board wiped"); });boardChannel.on('presence', { event: 'sync' }, () => { const n = Object.keys(boardChannel.presenceState()).length; const txt = document.getElementById('status-text'); if (isConnected && txt) txt.innerText = `Live Sync \u2022 ${n} online`; }); boardChannel.subscribe(async (status) => { if (status === 'SUBSCRIBED') { isConnected = true; updateStatus(true); boardChannel.track({ at: Date.now() }); showToast("Syncing board..."); await loadBoardHistory(); } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { isConnected = false; updateStatus(false); } }); }
+        function initMQTT() { if (isConnected) return; loadLocal(); setupCanvas(); if (!SUPABASE_URL || !SUPABASE_ANON_KEY || !window.supabase) { updateStatus(false); showToast("Offline: add Supabase keys to enable live sync"); return; } if (!sb) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); logVisitor(); updateStatus('connecting'); boardChannel = sb.channel(BOARD_CHANNEL, { config: { broadcast: { self: false }, presence: { key: CLIENT_ID } } }); boardChannel.on('broadcast', { event: 'draw' }, ({ payload }) => { const d = payload; if (!d || d.id === CLIENT_ID || !validStroke(d) || Date.now() - d.ts > AUTO_WIPE_MS) return; strokeHistory.push(d); saveLocal(); drawRemoteBatch(d.id, d.p, safeColor(d.c), d.t, d.w); updateStats(); }); boardChannel.on('broadcast', { event: 'clear' }, () => { clearCanvasLocally(true); showToast("Board wiped"); }); boardChannel.on('broadcast', { event: 'remove' }, ({ payload }) => { const d = payload; if (!d || !d.sid) return; strokeHistory = strokeHistory.filter(s => s.sid !== d.sid); saveLocal(); redrawCanvas(); updateStats(); });boardChannel.on('presence', { event: 'sync' }, () => { const n = Object.keys(boardChannel.presenceState()).length; const txt = document.getElementById('status-text'); if (isConnected && txt) txt.innerText = `Live Sync \u2022 ${n} online`; }); boardChannel.subscribe(async (status) => { if (status === 'SUBSCRIBED') { isConnected = true; updateStatus(true); boardChannel.track({ at: Date.now() }); showToast("Syncing board..."); await loadBoardHistory(); } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') { isConnected = false; updateStatus(false); } }); }
         function mergeHistory(remoteHist) { const now = Date.now(); const existingKeys = new Set(strokeHistory.map(s => `${s.id}_${s.ts}`)); let added = 0; remoteHist.forEach(s => { if(!validStroke(s) || now - s.ts > AUTO_WIPE_MS) return; const key = `${s.id}_${s.ts}`; if(!existingKeys.has(key)) { strokeHistory.push(s); existingKeys.add(key); added++; } }); if(added > 0) { strokeHistory.sort((a,b) => a.ts - b.ts); saveLocal(); redrawCanvas(); showToast(`Synced ${added} items`); } }
         
         // --- STABILIZED CANVAS LOGIC (IOS SAFARI FIX) ---
@@ -676,7 +681,7 @@ plugins: []
                 pts.forEach(p => { drawSprayPoint(ctx, p, myColor); const np = normalizePoint(p); localBatch.push(np); if (currentStroke) currentStroke.p.push(np); });
             };
 
-            const cancelDraw = () => { if (!isDrawing) return; isDrawing = false; if (sprayTimer) { clearInterval(sprayTimer); sprayTimer = null; } localBatch.push(null); flushBatch(); if (batchTimer) { clearInterval(batchTimer); batchTimer = null; } persistStroke(currentStroke); currentStroke = null; };
+            const cancelDraw = () => { if (!isDrawing) return; isDrawing = false; if (sprayTimer) { clearInterval(sprayTimer); sprayTimer = null; } localBatch.push(null); flushBatch(); if (batchTimer) { clearInterval(batchTimer); batchTimer = null; } const s = currentStroke; currentStroke = null; if (s && s.p && s.p.length) { persistStroke(s); undoStack.push(s); redoStack = []; } };
 
             const start = (e) => {
                 if (e.touches && e.touches.length > 1) return;
@@ -686,7 +691,7 @@ plugins: []
                 isDrawing = true;
                 lastPoint = pos;
                 const w0 = Math.max(0.3, Math.min(300, mySize / view.scale));
-                currentStroke = { id: CLIENT_ID, ts: Date.now(), c: myColor, t: myTool, w: parseFloat(w0.toFixed(2)), p: [] };
+                currentStroke = { id: CLIENT_ID, sid: CLIENT_ID + '_' + (strokeSeq++), ts: Date.now(), c: myColor, t: myTool, w: parseFloat(w0.toFixed(2)), p: [] };
                 if (myTool === 'spray') {
                     sprayTick();
                     if (!sprayTimer) sprayTimer = setInterval(sprayTick, 45);
@@ -760,6 +765,32 @@ plugins: []
         function drawRemoteBatch(userId, points, color, tool, size) { if (!points || points.length === 0) return; const sw = (size || 4) * view.scale; if (tool === 'spray') { for (let i = 0; i < points.length; i++) { const rp = points[i]; if (rp === null) continue; drawSprayPoint(ctx, denormalizePoint(rp), color); } remoteUsers[userId] = null; return; } let prevPoint = remoteUsers[userId]; for (let i = 0; i < points.length; i++) { const rawP = points[i]; if (rawP === null) { remoteUsers[userId] = null; prevPoint = null; continue; } const currentPoint = denormalizePoint(rawP); if (prevPoint) { const mid = { x: prevPoint.x + (currentPoint.x - prevPoint.x) / 2, y: prevPoint.y + (currentPoint.y - prevPoint.y) / 2 }; drawCurveSegment(ctx, prevPoint, mid, currentPoint, color, tool, sw); } else { drawDot(ctx, currentPoint, color, sw, tool); } prevPoint = currentPoint; remoteUsers[userId] = currentPoint; } }
         window.clearBoard = () => { if(confirm('Clear the board for EVERYONE?\n\nThis wipes it for all viewers and cannot be undone.')) { clearCanvasLocally(true); if (isConnected && boardChannel) { const ts = Date.now(); boardChannel.send({ type: 'broadcast', event: 'clear', payload: { ts } }); sb.from('board_events').insert({ kind: 'clear', client: CLIENT_ID, ts, data: {} }).then(({ error }) => { if (error) console.warn('Clear save failed', error.message); }); showToast("Board cleared for everyone"); } else { showToast("Offline: cleared your view only"); } } };
         window.shareBoard = () => { const url = location.href; if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(url).then(() => showToast("Link copied!")).catch(() => showToast(url)); } else { showToast(url); } };
+        // --- Undo / Redo (your own strokes; removal propagates live + persists via a tombstone row) ---
+        function removeBySid(sid) { strokeHistory = strokeHistory.filter(s => s.sid !== sid); saveLocal(); redrawCanvas(); updateStats(); }
+        window.undoStroke = () => {
+            if (!undoStack.length) { showToast('Nothing to undo'); return; }
+            const s = undoStack.pop();
+            removeBySid(s.sid);
+            redoStack.push(s);
+            if (isConnected && boardChannel) {
+                boardChannel.send({ type: 'broadcast', event: 'remove', payload: { sid: s.sid } });
+                sb.from('board_events').insert({ kind: 'draw', client: CLIENT_ID, ts: Date.now(), data: { _rm: true, sid: s.sid } }).then(({ error }) => { if (error) console.warn('Undo save failed', error.message); });
+            }
+        };
+        window.redoStroke = () => {
+            if (!redoStack.length) { showToast('Nothing to redo'); return; }
+            const prev = redoStack.pop();
+            const ns = { id: CLIENT_ID, sid: CLIENT_ID + '_' + (strokeSeq++), ts: Date.now(), c: prev.c, t: prev.t, w: prev.w, p: prev.p };
+            if (isConnected && boardChannel) { boardChannel.send({ type: 'broadcast', event: 'draw', payload: ns }); }
+            persistStroke(ns);
+            redrawCanvas();
+            undoStack.push(ns);
+        };
+        window.addEventListener('keydown', (e) => {
+            const z = (e.key === 'z' || e.key === 'Z');
+            if ((e.metaKey || e.ctrlKey) && z) { e.preventDefault(); if (e.shiftKey) window.redoStroke(); else window.undoStroke(); }
+            else if ((e.metaKey || e.ctrlKey) && (e.key === 'y' || e.key === 'Y')) { e.preventDefault(); window.redoStroke(); }
+        });
         // --- Paint window chrome (minimize / maximize / close) ---
         function wbNudgeResize() { requestAnimationFrame(() => { try { window.dispatchEvent(new Event('resize')); } catch (_) {} }); }
         function wbEnterFS() { const d = document.documentElement; const fn = d.requestFullscreen || d.webkitRequestFullscreen; if (fn) { try { const p = fn.call(d); if (p && p.catch) p.catch(() => {}); } catch (_) {} } }
