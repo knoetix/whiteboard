@@ -600,7 +600,35 @@ plugins: []
         function flushBatch() { if (localBatch.length === 0) return; const worldW = currentStroke ? currentStroke.w : Math.max(0.3, Math.min(300, mySize / view.scale)); const seg = { id: CLIENT_ID, sid: currentStroke ? currentStroke.sid : null, ts: Date.now(), c: myColor, t: myTool, w: worldW, p: localBatch }; localBatch = []; if (isConnected && boardChannel) { boardChannel.send({ type: 'broadcast', event: 'draw', payload: seg }); } }
         // Save a finished stroke to the DB as one row (chunked if very long), and to local history/cache once.
         function persistStroke(s) { if (!s || !s.p || !s.p.length) return; strokeHistory.push(s); saveLocal(); updateStats(); if (!(isConnected && boardChannel)) return; for (let i = 0; i < s.p.length; i += DB_CHUNK) { const chunk = s.p.slice(i, i + DB_CHUNK); const row = { id: s.id, sid: s.sid, ts: s.ts + Math.floor(i / DB_CHUNK), c: s.c, t: s.t, w: s.w, p: chunk }; sb.from('board_events').insert({ kind: 'draw', client: CLIENT_ID, ts: row.ts, data: row }).then(({ error }) => { if (error) console.warn('Save failed', error.message); }); } }
-        async function loadBoardHistory() { const since = Date.now() - AUTO_WIPE_MS; const { data: clears } = await sb.from('board_events').select('ts').eq('kind', 'clear').gte('ts', since).order('ts', { ascending: false }).limit(1); const from = (clears && clears.length) ? Math.max(since, clears[0].ts) : since; if (clears && clears.length && strokeHistory.some(s => s.ts <= clears[0].ts)) { strokeHistory = strokeHistory.filter(s => s.ts > clears[0].ts); } const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: true }).limit(20000); if (error) { console.warn('History load failed', error.message); return; } const rows = (data || []).map(r => r.data); const removedSids = new Set(); rows.forEach(d => { if (d && d._rm && d.sid) removedSids.add(d.sid); }); const draws = rows.filter(d => d && !d._rm && !(d.sid && removedSids.has(d.sid))); mergeHistory(draws); redrawCanvas(); }
+        async function loadBoardHistory() {
+            const since = Date.now() - AUTO_WIPE_MS;
+            const { data: clears } = await sb.from('board_events').select('ts').eq('kind', 'clear').gte('ts', since).order('ts', { ascending: false }).limit(1);
+            const from = (clears && clears.length) ? Math.max(since, clears[0].ts) : since;
+            if (clears && clears.length && strokeHistory.some(s => s.ts <= clears[0].ts)) { strokeHistory = strokeHistory.filter(s => s.ts > clears[0].ts); }
+            // Supabase caps every query at 1000 rows, so page through with .range() to load the ENTIRE board.
+            // Without this each device only gets the first 1000 rows and fills the rest from its own local
+            // cache, so every device (and the public link) shows a different set of doodles.
+            const PAGE = 1000, MAX_LOAD = 20000; let rows = [], offset = 0;
+            while (offset < MAX_LOAD) {
+                const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: true }).range(offset, offset + PAGE - 1);
+                if (error) { console.warn('History load failed', error.message); break; }
+                if (!data || !data.length) break;
+                for (const r of data) rows.push(r.data);
+                if (data.length < PAGE) break;
+                offset += PAGE;
+            }
+            const removedSids = new Set(); rows.forEach(d => { if (d && d._rm && d.sid) removedSids.add(d.sid); });
+            const draws = rows.filter(d => d && validStroke(d) && !d._rm && !(d.sid && removedSids.has(d.sid)));
+            // The database is the single source of truth. Keep only very-recent local strokes that haven't
+            // persisted yet (in-flight), so nothing you just drew flickers out — but drop stale device-only
+            // ghosts, so every platform shows the exact same board.
+            const keyOf = s => s.sid || ((s.id || '_') + '_' + s.ts);
+            const dbKeys = new Set(draws.map(keyOf));
+            const now = Date.now();
+            const inFlight = strokeHistory.filter(s => !dbKeys.has(keyOf(s)) && (now - s.ts) < 120000);
+            strokeHistory = draws.concat(inFlight).sort((a, b) => a.ts - b.ts);
+            saveLocal(); redrawCanvas(); updateStats();
+        }
         async function logVisitor() {
             try {
                 if (!sb || sessionStorage.getItem('knoetix_logged')) return;
