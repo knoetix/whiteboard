@@ -2,7 +2,7 @@
 
 A custom headless e-commerce storefront built from scratch — no theme, no page builder. Hand-coded front-end wired into Shopify, with a real-time collaborative whiteboard and an animated WebGL background.
 
-**Live brand:** [knoetix.shop](https://knoetix.shop)
+**Live demo:** [knoetix.github.io/whiteboard](https://knoetix.github.io/whiteboard/)
 
 ## What it does
 
