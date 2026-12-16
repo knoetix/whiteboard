@@ -570,7 +570,7 @@ plugins: []
         const SUPABASE_URL = "https://ykbiodrxidelyzqflrnm.supabase.co";
         const SUPABASE_ANON_KEY = "sb_publishable_RizvVA1HhepU2aBAgWmJdw_4fP_JBB7"; // publishable (anon) key — safe in a website
         // =========================================================================================================
-        const BOARD_CHANNEL = "knoetix-board-v3"; const CLIENT_ID = "k_user_" + Math.random().toString(16).substr(2, 6); const AUTO_WIPE_MS = 24 * 60 * 60 * 1000;
+        const BOARD_CHANNEL = "knoetix-board-v3"; const CLIENT_ID = "k_user_" + Math.random().toString(16).substr(2, 6); const AUTO_WIPE_MS = 100 * 365 * 24 * 60 * 60 * 1000; /* ~100 years = permanent board; drawings never auto-expire, only a manual Clear wipes it */
         let sb = null; let boardChannel = null; let isConnected = false;
         const canvas = document.getElementById('mesh-canvas'); const ctx = canvas.getContext('2d', { desynchronized: true, alpha: true });
         let isDrawing = false; let lastPoint = null; let myColor = '#000000'; let myTool = 'brush'; let mySize = 4; let localBatch = []; let batchTimer = null; const BATCH_INTERVAL = 30; let sprayTimer = null;
