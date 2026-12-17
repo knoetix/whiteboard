@@ -605,12 +605,12 @@ plugins: []
             const { data: clears } = await sb.from('board_events').select('ts').eq('kind', 'clear').gte('ts', since).order('ts', { ascending: false }).limit(1);
             const from = (clears && clears.length) ? Math.max(since, clears[0].ts) : since;
             if (clears && clears.length && strokeHistory.some(s => s.ts <= clears[0].ts)) { strokeHistory = strokeHistory.filter(s => s.ts > clears[0].ts); }
-            // Supabase caps every query at 1000 rows, so page through with .range() to load the ENTIRE board.
-            // Without this each device only gets the first 1000 rows and fills the rest from its own local
-            // cache, so every device (and the public link) shows a different set of doodles.
-            const PAGE = 1000, MAX_LOAD = 20000; let rows = [], offset = 0;
+            // Supabase caps every query at 1000 rows, so page through with .range() to load the whole board.
+            // Fetch NEWEST-first so the most recent work (what people come back to finish) always loads even
+            // if the board ever grows past the cap; we re-sort ascending below for rendering.
+            const PAGE = 1000, MAX_LOAD = 60000; let rows = [], offset = 0;
             while (offset < MAX_LOAD) {
-                const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: true }).range(offset, offset + PAGE - 1);
+                const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: false }).range(offset, offset + PAGE - 1);
                 if (error) { console.warn('History load failed', error.message); break; }
                 if (!data || !data.length) break;
                 for (const r of data) rows.push(r.data);
