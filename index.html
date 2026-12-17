@@ -610,7 +610,14 @@ plugins: []
             // if the board ever grows past the cap; we re-sort ascending below for rendering.
             const PAGE = 1000, MAX_LOAD = 60000; let rows = [], offset = 0;
             while (offset < MAX_LOAD) {
-                const { data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: false }).range(offset, offset + PAGE - 1);
+                // Retry each page a few times so one transient error doesn't abort the whole load and leave
+                // a partial board — the full history is spread across ~dozens of sequential queries.
+                let data = null, error = null;
+                for (let tries = 0; tries < 4; tries++) {
+                    ({ data, error } = await sb.from('board_events').select('data').eq('kind', 'draw').gt('ts', from).order('ts', { ascending: false }).range(offset, offset + PAGE - 1));
+                    if (!error) break;
+                    await new Promise(r => setTimeout(r, 500 * (tries + 1)));
+                }
                 if (error) { console.warn('History load failed', error.message); break; }
                 if (!data || !data.length) break;
                 for (const r of data) rows.push(r.data);
